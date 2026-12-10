@@ -1,0 +1,22 @@
+{
+	"folders": [
+		{
+			"path": "."
+		}
+	],
+	"settings": {
+		"python.defaultInterpreterPath": "${workspaceFolder}/.venv/Scripts/python.exe",
+		"python.testing.pytestEnabled": true,
+		"python.testing.pytestArgs": ["tests"],
+		"files.exclude": {"**/__pycache__": true, "**/*.egg-info": true},
+		"search.exclude": {".venv": true, ".secrets": true, "data": true}
+	},
+	"extensions": {"recommendations": ["ms-python.python", "charliermarsh.ruff"]},
+	"tasks": {
+		"version": "2.0.0",
+		"tasks": [
+			{"label": "Test", "type": "process", "command": "${workspaceFolder}/.venv/Scripts/python.exe", "args": ["-m", "pytest"], "group": "test", "problemMatcher": []},
+			{"label": "Lint", "type": "process", "command": "${workspaceFolder}/.venv/Scripts/python.exe", "args": ["-m", "ruff", "check", "."], "problemMatcher": []}
+		]
+	}
+}
