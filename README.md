@@ -30,6 +30,12 @@ Omit the date range and maximum to pull your entire history. Filter a sport with
 
 Run `.\.venv\Scripts\garmin-workouts.exe gui` and select **Refresh data**. The dashboard uses the same key discovery as the CLI and uses the computer's local date and timezone for steps. It keeps the last complete refresh in memory until the application closes; a failed refresh leaves the previous values visible. Sleep is searched over the last 31 days. VO₂ max is the most recent value attached to an activity, so finding it can require reading activity history.
 
+Weekly mileage shows running distance in kilometers and miles from Monday through today. It uses Garmin's running activity category, including subtypes and running legs of multisport activities. A week with no runs shows zero. If any run has missing or invalid distance, the total shows **Not available**.
+
+The **Activities** tab shows the 30 most recent activities, including multisport legs, with local start time, name, type, duration, distance, average and maximum heart rate, calories burned, and maximum speed. Missing values are shown as `NA`.
+
+The **Sleep** tab shows 15 days of sleep, including today. It lists the local start and end times, total sleep duration, and time spent in deep sleep, light sleep, REM, and awake.
+
 ## Outputs
 
 | Path | Content |
@@ -85,5 +91,13 @@ py -3 -m venv .venv
 ```
 
 For a fresh dependency resolution instead of the tested lock, install with `python -m pip install -e ".[dev]"` inside the virtual environment. VS Code workspace settings select `.venv` and provide tasks for tests and linting.
+
+To build a wheel and source distribution with the installed build tools, run:
+
+```powershell
+.\.venv\Scripts\python.exe -c "from setuptools import build_meta; build_meta.build_sdist('dist'); build_meta.build_wheel('dist')"
+```
+
+When using the installed wheel, run `garmin-workouts` from the directory where you want `.secrets` and `data` stored. Run it from this workspace to reuse its saved key and exports.
 
 API review and primary sources: [docs/api-review.md](docs/api-review.md). Offline tests cover pagination, exports, resume behavior, credentials and error handling. Live account access requires your key and has not been verified during initial setup.
