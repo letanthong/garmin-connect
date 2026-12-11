@@ -1,2 +1,3 @@
 include requirements-dev.lock
+include build.bat
 recursive-include docs *.md *.json

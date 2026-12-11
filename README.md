@@ -28,17 +28,21 @@ Omit the date range and maximum to pull your entire history. Filter a sport with
 
 ## Dashboard
 
-Run `.\.venv\Scripts\garmin-workouts.exe gui` and select **Refresh data**. The dashboard uses the same key discovery as the CLI and uses the computer's local date and timezone for steps. It keeps the last complete refresh in memory until the application closes; a failed refresh leaves the previous values visible. Sleep is searched over the last 31 days. VO₂ max is the most recent value attached to an activity, so finding it can require reading activity history.
+Run `.\.venv\Scripts\garmin-workouts.exe gui` and select **Update**. The dashboard uses the same key discovery as the CLI. It fetches steps for the computer's current local date first and shows them while the rest of the refresh runs. If a later request fails, the other values stay at their last successful refresh. Sleep is searched over the last 31 days. VO₂ max is the most recent value attached to an activity, so finding it can require reading activity history.
+
+**Today's activities** lists all activities that started on the current local date, newest first. Each entry shows its start time, distance, duration, calories burned, and average heart rate when available. Scroll within **Summary** on days with several activities.
 
 **Weekly totals** shows distance in kilometres (km), duration in `HH:mm`, and calories burned in kcal from Monday through today. It includes all running types, indoor and outdoor cycling, and weight training.
 
-The **Activities** tab defaults to all activities from Monday through today, including multisport legs, with local start time, name, duration, distance in km, heart rate, and calories burned in kcal. **Avg./max HR (bpm)** shows the average followed by the maximum, for example `128/171`. Pace uses minutes and seconds per kilometre (for example `05:23/03:42`), and speed uses km/h (for example `26.10/31.50`). Missing cells show `--`. Partially available pairs show the value that exists, for example `128/--`.
+The **Activities** tab defaults to all activities from Monday through today, including multisport legs, with local start time, name, duration, distance in km, heart rate, and calories burned in kcal. Heart rate, pace, and speed show the average first, followed by the maximum heart rate or fastest pace or speed. Pace uses minutes and seconds per kilometre (for example `05:23/03:42`), and speed uses km/h (for example `26.10/31.50`). Missing cells show `--`. Partially available pairs show the value that exists, for example `128/--`.
 
 Choose a **Start date** and **End date** with the **Calendar** buttons or enter them as `YYYY-MM-DD`. Select **Load** to retrieve all activities in that range, including both dates. Clear both fields and select **Load** to return to the current week.
 
 The **Sleep** tab defaults to Monday through today. Choose a **Start date** and **End date** with the **Calendar** buttons or enter them as `YYYY-MM-DD`, then select **Load**. Clear both fields and click **Load** to return to the current week. The table shows local start and end times, total sleep duration, time spent in deep sleep, light sleep, REM, and awake, and daily resting heart rate in bpm.
 
-The **Mileage** tab shows activity count, duration, distance in km, and calories burned in kcal for running, cycling, and weight training. It shows the current week, current month, and current year through today, plus the previous complete calendar year. Choose dates with the **Calendar** buttons or enter them as `YYYY-MM-DD`, then select **Load** to append a custom section at the bottom of the list. **Refresh data** updates every loaded range in place. Clear both fields and select **Load** to return to the default sections.
+In **Activities** and **Sleep**, click any column heading to sort. Click it again to reverse the order. Each tab keeps its own sort order when you reload data.
+
+The **Mileage** tab shows activity count, duration, distance in km, and calories burned in kcal for running, cycling, and weight training. It shows the current week, current month, and current year through today, plus the previous complete calendar year. Choose dates with the **Calendar** buttons or enter them as `YYYY-MM-DD`, then select **Load** to append a custom section at the bottom of the list. **Update** refreshes every loaded range in place. Clear both fields and select **Load** to return to the default sections.
 
 ## Outputs
 
@@ -96,10 +100,10 @@ py -3 -m venv .venv
 
 For a fresh dependency resolution instead of the tested lock, install with `python -m pip install -e ".[dev]"` inside the virtual environment. VS Code workspace settings select `.venv` and provide tasks for tests and linting.
 
-To build a wheel and source distribution with the installed build tools, run:
+On Windows, run the build script from the repository root after setting up `.venv` as shown above. The wheel and source archive are written to `dist`.
 
 ```powershell
-.\.venv\Scripts\python.exe -c "from setuptools import build_meta; build_meta.build_sdist('dist'); build_meta.build_wheel('dist')"
+.\build.bat
 ```
 
 When using the installed wheel, run `garmin-workouts` from the directory where you want `.secrets` and `data` stored. Run it from this workspace to reuse its saved key and exports.
