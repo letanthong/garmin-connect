@@ -27,7 +27,7 @@ CSV_FIELDS = (
     "elevationGain_m",
     "averageHR_bpm",
     "maxHR_bpm",
-    "avgPower_w",
+    "avgPower_W",
     "calories_kcal",
 )
 
@@ -122,7 +122,7 @@ def write_csv(path: Path, activities: list[dict[str, Any]]) -> None:
         "elevationGain_m": "elevationGain",
         "averageHR_bpm": "averageHR",
         "maxHR_bpm": "maxHR",
-        "avgPower_w": "avgPower",
+        "avgPower_W": "avgPower",
         "calories_kcal": "calories",
     }
     for item in activities:

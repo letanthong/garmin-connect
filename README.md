@@ -30,15 +30,15 @@ Omit the date range and maximum to pull your entire history. Filter a sport with
 
 Run `.\.venv\Scripts\garmin-workouts.exe gui` and select **Refresh data**. The dashboard uses the same key discovery as the CLI and uses the computer's local date and timezone for steps. It keeps the last complete refresh in memory until the application closes; a failed refresh leaves the previous values visible. Sleep is searched over the last 31 days. VO₂ max is the most recent value attached to an activity, so finding it can require reading activity history.
 
-**Weekly totals** shows distance in kilometers and miles, duration in `HH:mm`, and calories burned in kcal from Monday through today. It includes all running types, indoor and outdoor cycling, and weight training.
+**Weekly totals** shows distance in kilometres (km), duration in `HH:mm`, and calories burned in kcal from Monday through today. It includes all running types, indoor and outdoor cycling, and weight training.
 
-The **Activities** tab defaults to all activities from Monday through today, including multisport legs, with local start time, name, type, duration, distance, heart rate, and calories burned. **Avg./max HR (bpm)** shows the average followed by the maximum, for example `128/171`. The **Avg./max pace (min/km)** and **Avg./max speed (km/h)** columns show the average followed by the fastest value, for example `05:23/03:42` and `26.10/31.50`. Missing values are shown as `NA`.
+The **Activities** tab defaults to all activities from Monday through today, including multisport legs, with local start time, name, duration, distance in km, heart rate, and calories burned in kcal. **Avg./max HR (bpm)** shows the average followed by the maximum, for example `128/171`. Pace uses minutes and seconds per kilometre (for example `05:23/03:42`), and speed uses km/h (for example `26.10/31.50`). Missing cells show `--`. Partially available pairs show the value that exists, for example `128/--`.
 
 Choose a **Start date** and **End date** with the **Calendar** buttons or enter them as `YYYY-MM-DD`. Select **Load** to retrieve all activities in that range, including both dates. Clear both fields and select **Load** to return to the current week.
 
 The **Sleep** tab defaults to Monday through today. Choose a **Start date** and **End date** with the **Calendar** buttons or enter them as `YYYY-MM-DD`, then select **Load**. Clear both fields and click **Load** to return to the current week. The table shows local start and end times, total sleep duration, time spent in deep sleep, light sleep, REM, and awake, and daily resting heart rate in bpm.
 
-The **Mileage** tab shows activity count, duration, distance, and calories burned for running, cycling, and weight training. Choose dates with the **Calendar** buttons or enter them as `YYYY-MM-DD`, then select **Load** to total all activities on and between those dates. Clear both fields and select **Load** to show Monday through today.
+The **Mileage** tab shows activity count, duration, distance in km, and calories burned in kcal for running, cycling, and weight training. It shows the current week, current month, and current year through today, plus the previous complete calendar year. Choose dates with the **Calendar** buttons or enter them as `YYYY-MM-DD`, then select **Load** to append a custom section at the bottom of the list. **Refresh data** updates every loaded range in place. Clear both fields and select **Load** to return to the default sections.
 
 ## Outputs
 
@@ -52,7 +52,7 @@ The **Mileage** tab shows activity count, duration, distance, and calories burne
 
 Each pull **replaces** `activities.json` and `activities.csv` with that query's results, including an empty result. Use `--output data/another-export` to keep separate query exports. Per-activity files are retained and skipped on subsequent runs; add `--force` to fetch updated versions. A failed optional download exits with an error; rerunning resumes by skipping completed files. Writes replace files atomically.
 
-The CSV retains Garmin's units: meters, seconds, bpm, watts and kcal. It preserves both the local and GMT timestamps without inventing a timezone offset. Text that could be interpreted as a spreadsheet formula is escaped in CSV; JSON retains the original text. Multisport child activities are included, so avoid adding parent and child distances together when analyzing totals. Offset pagination is not a snapshot; avoid syncing or deleting activities during a large export.
+The CSV uses metres, seconds, beats per minute, watts, and kilocalories. The heart rate, power, and calories columns are `averageHR_bpm`, `maxHR_bpm`, `avgPower_W`, and `calories_kcal`. It preserves both the local and GMT timestamps without inventing a timezone offset. Text that could be interpreted as a spreadsheet formula is escaped in CSV. JSON retains Garmin's original values and units. Multisport child activities are included, so avoid adding parent and child distances together when analyzing totals. Offset pagination is not a snapshot; avoid syncing or deleting activities during a large export.
 
 ## Credentials
 

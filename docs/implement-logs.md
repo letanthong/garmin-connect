@@ -1,5 +1,12 @@
 # Implementation log
 
+- 2026-12-11 14:35:02 — Displayed unavailable Activities values as double dashes in v0.12.3.
+- 2026-12-11 14:32:25 — Removed the Type column from the Activities tab in v0.12.2.
+- 2026-12-11 14:30:21 — Restored bpm, Garmin's VO₂ max values, kcal, and km/h in v0.12.1.
+- 2026-12-11 14:21:14 — Switched dashboard measurements and activity CSV exports to SI units in v0.12.0.
+- 2026-12-11 14:13:50 — Highlighted the period headers in the Mileage tab in v0.11.2.
+- 2026-12-11 14:04:07 — Appended each custom Mileage period to the end of the list in v0.11.1.
+- 2026-12-11 13:48:29 — Added weekly, monthly, year-to-date, and annual Mileage totals with a custom date range below them in v0.11.0.
 - 2026-12-11 13:25:05 — Made Activities and Sleep default to Monday through today in v0.10.2.
 - 2026-12-11 13:12:21 — Evenly distributed the columns in Activities, Sleep, and Mileage in v0.10.1.
 - 2026-12-11 13:06:40 — Added a date-filtered Mileage tab for running, cycling, and weight training totals in v0.10.0.

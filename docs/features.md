@@ -15,11 +15,11 @@ Display a summary of the user's Garmin data in a desktop GUI.
 
 The following read-only values shall appear below the action area:
 
-- Latest available VO₂ max value and rating.
+- Latest available Garmin VO₂ max value in `mL/(kg·min)` and its rating.
 - Today's step count.
 - Total sleep time, deep sleep, REM, light sleep, and awake time for the most recent available sleep record, with its local start and end timestamps.
-- Most recent activity name, local start timestamp, distance, duration, calories burned, and average heart rate when available.
-- Week-to-date distance, duration, and calories burned for running, cycling, and weight training, with the Monday-through-today date range.
+- Most recent activity name, local start timestamp, distance in km, duration, calories burned in kcal, and average heart rate in bpm when available.
+- Week-to-date distance in km, duration, and calories burned in kcal for running, cycling, and weight training, with the Monday-through-today date range.
 
 The Summary tab displays "Not available" for unavailable values.
 
@@ -27,7 +27,7 @@ The Summary tab displays "Not available" for unavailable values.
 
 The **Activities** tab defaults to all activities from Monday through today by local start time, newest first. Each date field has a **Calendar** button and accepts dates typed as `YYYY-MM-DD`. **Load** retrieves all records whose local start dates are in the selected range, including both dates, or uses the current week when both fields are blank. **Refresh data** reuses the last successfully loaded custom range or uses the current week.
 
-Each row shows the local start time, name, type, duration, distance in kilometers, heart rate, and calories burned in kcal. **Avg./max HR (bpm)** shows the average followed by the maximum, for example `128/171`. **Avg./max pace (min/km)** shows average and fastest pace in `mm:ss` for running, treadmill running, walking, and trail running. **Avg./max speed (km/h)** shows average and maximum speed for cycling and indoor cycling, and maximum speed for other activity types that do not show pace. Average values use Garmin's recorded average speed when available, with distance and duration as a fallback. The tab displays `NA` in the position of each unavailable value and shows a message when there are no activities.
+Each row shows the local start time, name, duration, distance in km, heart rate, and calories burned in kcal. **Avg./max HR (bpm)** shows the average followed by the maximum, for example `128/171`. **Avg./max pace (mm:ss/km)** shows average and fastest pace for running, treadmill running, walking, and trail running. **Avg./max speed (km/h)** shows average and maximum speed for cycling and indoor cycling, and maximum speed for other activity types that do not show pace. Average values use Garmin's recorded average speed when available, with distance and duration as a fallback. The tab displays `--` for fully unavailable cells and for the missing half of a partial pair. It shows a message when there are no activities.
 
 ## Sleep
 
@@ -37,7 +37,9 @@ Each row shows the recorded start and end times, total sleep, deep sleep, light 
 
 ## Mileage
 
-The **Mileage** tab shows one row each for running, cycling, and weight training, with activity count, total duration in `HH:mm`, distance in kilometers and miles, and calories burned in kcal. **Load** totals activities by local start date, including both selected dates. The date fields accept `YYYY-MM-DD` and can be filled from the **Calendar** buttons. When both fields are blank, the tab shows Monday through today. **Refresh data** reuses the last successfully loaded Mileage range.
+The **Mileage** tab shows Weekly (Monday through today), Monthly (the first of the month through today), Year to date (January 1 through today), and Annual (the previous complete calendar year). Each section shows one row each for running, cycling, and weight training, with activity count, total duration in `HH:mm`, distance in km, and calories burned in kcal.
+
+The date fields accept `YYYY-MM-DD` and can be filled from the **Calendar** buttons. **Load** totals activities by local start date, including both selected dates. Each successful load appends a custom section at the bottom of the list. **Refresh data** updates the four defaults and all loaded custom sections in their original order. With both fields blank, **Load** refreshes the four default sections and clears the custom list.
 
 ## Implementation decisions and limitations
 
@@ -46,5 +48,5 @@ The **Mileage** tab shows one row each for running, cycling, and weight training
 - The Sleep and Activities tabs use `YYYY-MM-DD HH:mm` for timestamps and `HH:mm` for durations. Summary activity and refresh timestamps use `YYYY-MM-DD HH:mm:ss`.
 - Data is kept in memory only and is cleared when the dashboard closes. A refresh succeeds only when all requested data has been retrieved; a failed refresh retains the previous complete snapshot and timestamp.
 - The dashboard searches the most recent 31 days for the latest sleep summary. The Sleep tab uses the same data when the selected range fits that window. Longer sleep ranges are retrieved in batches of up to 31 days.
-- VO₂ max uses the latest valid activity measurement. Ratings start at Poor below 40.5 and change to Fair at 40.5, Good at 44, Excellent at 48.3, and Superior at 54.
+- VO₂ max uses Garmin's latest valid activity measurement in `mL/(kg·min)`. Ratings start at Poor below 40.5 and change to Fair at 40.5, Good at 44, Excellent at 48.3, and Superior at 54.
 - Summary weekly totals and the Mileage tab use Garmin's running and cycling categories, including subtypes and individual multisport legs. Weight training uses Garmin's strength training subtype. Categories without activities show zero totals. A metric is unavailable if any included activity lacks a valid value for it.

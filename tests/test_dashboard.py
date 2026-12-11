@@ -64,14 +64,15 @@ def test_dashboard_uses_latest_activity_with_vo2_and_latest_sleep():
         "Light sleep: 04:30 | Awake: 00:09\n"
         "Start: 2026-11-19 23:12 | End: 2026-11-20 07:21"
     )
-    assert result["VO₂ max"] == "48 | Good"
+    assert result["VO₂ max"] == "48 mL/(kg·min) | Good"
     assert result["Latest activity"] == (
         "Walk | 2026-11-21 10:00:00\n"
-        "Distance: 3.21 km | Duration: 0:35:05 | Avg. heart rate: 128.5 bpm | Calories: 160 kcal"
+        "Distance: 3.21 km | Duration: 0:35:05 | Avg. heart rate: 128.5 bpm | "
+        "Calories burned: 160 kcal"
     )
     assert result["Weekly totals"].splitlines()[:2] == [
         "2026-11-16 to 2026-11-21",
-        "Running: 5.00 km (3.11 mi) | Duration: 00:25 | 275 kcal",
+        "Running: 5.00 km | Duration: 00:25 | Calories burned: 275 kcal",
     ]
 
 
@@ -95,7 +96,7 @@ def test_latest_activity_omits_unavailable_heart_rate(heart_rate):
 
     assert result["Latest activity"] == (
         "Strength session | 2026-11-21 12:15:30\n"
-        "Distance: 0.00 km | Duration: Not available | Calories: 0 kcal"
+        "Distance: 0.00 km | Duration: Not available | Calories burned: 0 kcal"
     )
 
 
@@ -120,7 +121,7 @@ def test_dashboard_rates_vo2_max_at_each_threshold(value, rating):
 
     result = fetch_dashboard(client, datetime(2026, 11, 21, tzinfo=UTC))
 
-    assert result["VO₂ max"] == f"{value} | {rating}"
+    assert result["VO₂ max"] == f"{value} mL/(kg·min) | {rating}"
 
 
 def test_sleep_shows_available_stages_and_uses_gmt_fallback():
@@ -325,9 +326,9 @@ def test_dashboard_totals_running_cycling_and_strength_pages_for_the_current_loc
 
     assert result["Weekly totals"].splitlines() == [
         "2025-12-29 to 2026-01-01",
-        "Running: 8.05 km (5.00 mi) | Duration: 01:10 | 600 kcal",
-        "Cycling: 32.00 km (19.88 mi) | Duration: 01:15 | 805 kcal",
-        "Weight training: 0.00 km (0.00 mi) | Duration: 00:45 | 180 kcal",
+        "Running: 8.05 km | Duration: 01:10 | Calories burned: 600 kcal",
+        "Cycling: 32.00 km | Duration: 01:15 | Calories burned: 805 kcal",
+        "Weight training: 0.00 km | Duration: 00:45 | Calories burned: 180 kcal",
     ]
     weekly_requests = [call.kwargs["params"] for call in client.get.call_args_list[1:]]
     assert [params["start"] for params in weekly_requests] == [0, 1, 3, 0, 2, 3, 0, 1]
@@ -379,48 +380,88 @@ def test_mileage_counts_and_totals_all_matching_activities_in_the_selected_range
 
     assert result.period == ("2026-01-01", "2026-02-15")
     assert result.rows == [
-        ("Running", "2", "00:34", "5.00 km (3.11 mi)", "250"),
-        ("Cycling", "55", "04:35", "55.00 km (34.18 mi)", "2200"),
+        ("Running", "2", "00:34", "5.00", "250"),
+        ("Cycling", "55", "04:35", "55.00", "2200"),
         ("Weight training", "1", "00:30", "Not available", "180"),
     ]
 
 
 @pytest.mark.parametrize(
-    "mileage_range", [None, ("2026-12-07", "2026-12-11"), ("2026-01-01", "2026-01-31")]
+    "custom_ranges",
+    [
+        (),
+        (("2026-12-07", "2026-12-11"),),
+        (
+            ("2026-07-01", "2026-07-31"),
+            ("2026-01-01", "2026-01-31"),
+            ("2026-12-07", "2026-12-11"),
+            ("2026-01-01", "2026-01-31"),
+        ),
+    ],
 )
-def test_dashboard_reuses_current_week_totals_and_keeps_custom_mileage_separate(mileage_range):
+def test_dashboard_refreshes_default_and_custom_mileage_periods_in_load_order(custom_ranges):
     client = MagicMock()
     client.get_daily_steps.return_value = []
     client.get_daily_sleep_summaries.return_value = []
     client.get_daily_heart_rate.return_value = None
     week = ("2026-12-07", "2026-12-11")
+    month = ("2026-12-01", "2026-12-11")
+    year_to_date = ("2026-01-01", "2026-12-11")
+    annual = ("2025-01-01", "2025-12-31")
+    runs_by_date = {
+        "2026-12-11": 5000,
+        "2026-12-01": 2000,
+        "2026-01-01": 3000,
+        "2025-12-31": 8000,
+        "2025-01-01": 6000,
+        "2024-12-31": 1000,
+    }
 
     def get_page(path, *, params):
         if params.get("activityType") != "running" or params["start"]:
             return []
-        period = (params["startDate"], params["endDate"])
-        distance = 5000 if period == week else 10000
-        return [{"activityId": 1, "distance": distance, "duration": 3600, "calories": 310}]
+        return [
+            {"activityId": index, "distance": distance, "duration": 3600, "calories": 310}
+            for index, (day, distance) in enumerate(runs_by_date.items(), start=1)
+            if params["startDate"] <= day <= params["endDate"]
+        ]
 
     client.get.side_effect = get_page
 
     snapshot = _fetch_snapshot(
-        client, datetime(2026, 12, 11, tzinfo=UTC), mileage_range=mileage_range
+        client, datetime(2026, 12, 11, tzinfo=UTC), mileage_ranges=custom_ranges
     )
 
     assert snapshot.summary["Weekly totals"].splitlines()[1].startswith("Running: 5.00 km")
-    assert snapshot.mileage.period == (mileage_range or week)
-    mileage_distance = (
-        "5.00 km (3.11 mi)" if snapshot.mileage.period == week else "10.00 km (6.21 mi)"
-    )
-    assert snapshot.mileage.rows[0] == ("Running", "1", "01:00", mileage_distance, "310")
+    assert [(label, totals.period) for label, totals in snapshot.mileage.defaults] == [
+        ("Weekly", week),
+        ("Monthly", month),
+        ("Year to date", year_to_date),
+        ("Annual", annual),
+    ]
+    assert [totals.rows[0] for _, totals in snapshot.mileage.defaults] == [
+        ("Running", "1", "01:00", "5.00", "310"),
+        ("Running", "2", "02:00", "7.00", "620"),
+        ("Running", "3", "03:00", "10.00", "930"),
+        ("Running", "2", "02:00", "14.00", "620"),
+    ]
+    assert tuple(totals.period for totals in snapshot.mileage.custom) == custom_ranges
+    expected_custom_rows = {
+        week: ("Running", "1", "01:00", "5.00", "310"),
+        ("2026-01-01", "2026-01-31"): ("Running", "1", "01:00", "3.00", "310"),
+        ("2026-07-01", "2026-07-31"): ("Running", "0", "00:00", "0.00", "0"),
+    }
+    assert [totals.rows[0] for totals in snapshot.mileage.custom] == [
+        expected_custom_rows[period] for period in custom_ranges
+    ]
     queries = [call.kwargs["params"] for call in client.get.call_args_list]
     first_pages = [
         (params["startDate"], params["endDate"])
         for params in queries
         if params.get("activityType") == "running" and params["start"] == 0
     ]
-    assert first_pages == ([week] if snapshot.mileage.period == week else [week, mileage_range])
+    expected_periods = list(dict.fromkeys((week, month, year_to_date, annual, *custom_ranges)))
+    assert first_pages == expected_periods
 
 
 def test_activity_history_formats_metrics_and_missing_values_across_dates():
@@ -462,7 +503,14 @@ def test_activity_history_formats_metrics_and_missing_values_across_dates():
         "distance": 0,
         "duration": 0,
     }
-    client.get.side_effect = [[ride], [ride, strength], [run], [], [ride], [], [], []]
+    activity_pages = iter([[ride], [ride, strength], [run], [], [ride]])
+
+    def get_page(path, *, params):
+        if "activityType" in params or "activitySubType" in params:
+            return []
+        return next(activity_pages)
+
+    client.get.side_effect = get_page
 
     result = _fetch_snapshot(client, datetime(2026, 1, 1, tzinfo=UTC))
 
@@ -471,28 +519,31 @@ def test_activity_history_formats_metrics_and_missing_values_across_dates():
         (
             "2026-01-01 15:00",
             "Afternoon ride",
-            "cycling",
             "01:01",
             "12.35",
             "128.5/171",
             "450",
-            "NA/NA",
+            "--",
             "23.40/31.50",
         ),
         (
             "2025-12-29 10:00",
             "Strength training",
-            "strength_training",
             "00:15",
-            "NA",
-            "NA/NA",
+            "--",
+            "--",
             "0",
-            "NA/NA",
-            "NA/NA",
+            "--",
+            "--",
         ),
-        ("NA", "Run leg", "running", "00:00", "0.00", "NA/NA", "NA", "NA/NA", "NA/NA"),
+        ("--", "Run leg", "00:00", "0.00", "--", "--", "--", "--"),
     ]
-    requests = [call.kwargs["params"] for call in client.get.call_args_list[:-3]]
+    requests = [
+        call.kwargs["params"]
+        for call in client.get.call_args_list
+        if "activityType" not in call.kwargs["params"]
+        and "activitySubType" not in call.kwargs["params"]
+    ]
     assert [params["start"] for params in requests] == [0, 1, 3, 4, 0]
     for params in requests[:4]:
         assert params["startDate"] == "2025-12-29"
@@ -503,12 +554,12 @@ def test_activity_history_formats_metrics_and_missing_values_across_dates():
 
 
 @pytest.mark.parametrize(
-    ("average", "maximum", "expected"), [(0, 170, "NA/170"), (119, None, "119/NA")]
+    ("average", "maximum", "expected"), [(0, 170, "--/170"), (119, None, "119/--")]
 )
 def test_activity_heart_rate_preserves_each_available_value(average, maximum, expected):
     row = _activity_row({"averageHR": average, "maxHR": maximum})
 
-    assert row[5] == expected
+    assert row[4] == expected
 
 
 @pytest.mark.parametrize(
@@ -525,7 +576,7 @@ def test_activities_show_average_and_fastest_pace_for_foot_activities(activity_t
         }
     )
 
-    assert row[-2:] == ("05:23/03:42", "NA/NA")
+    assert row[-2:] == ("05:23/03:42", "--")
 
 
 def test_activities_can_derive_average_pace_without_a_recorded_speed():
@@ -533,27 +584,27 @@ def test_activities_can_derive_average_pace_without_a_recorded_speed():
         {"activityType": "walking", "distance": 1600, "duration": 1200, "maxSpeed": 0}
     )
 
-    assert row[-2:] == ("12:30/NA", "NA/NA")
+    assert row[-2:] == ("12:30/--", "--")
 
 
 @pytest.mark.parametrize("activity_type", ["cycling", "indoor_cycling"])
-def test_activities_show_average_cycling_speed_in_kilometers_per_hour(activity_type):
+def test_activities_show_average_cycling_speed_in_kilometres_per_hour(activity_type):
     row = _activity_row({"activityType": {"typeKey": activity_type}, "averageSpeed": 7.25})
 
-    assert row[-2:] == ("NA/NA", "26.10/NA")
+    assert row[-2:] == ("--", "26.10/--")
 
 
 def test_activities_can_derive_average_cycling_speed_from_distance_and_duration():
     row = _activity_row({"activityType": "indoor_cycling", "distance": 25000, "duration": 3600})
 
-    assert row[-1] == "25.00/NA"
-    assert _activity_row({"activityType": "indoor_cycling"})[-1] == "NA/NA"
+    assert row[-1] == "25.00/--"
+    assert _activity_row({"activityType": "indoor_cycling"})[-1] == "--"
 
 
 def test_activities_keep_max_speed_when_average_is_unavailable():
     row = _activity_row({"activityType": "hiking", "averageSpeed": 1.2, "maxSpeed": 2})
 
-    assert row[-2:] == ("NA/NA", "NA/7.20")
+    assert row[-2:] == ("--", "--/7.20")
 
 
 def test_activity_history_loads_all_activities_this_week_and_can_find_older_vo2_max():
@@ -593,8 +644,13 @@ def test_activity_history_loads_all_activities_this_week_and_can_find_older_vo2_
     ]
     assert [row[0] for row in result.sleep_history] == ["2026-12-07"]
     assert result.summary["Latest activity"].startswith("Activity 0 |")
-    assert result.summary["VO₂ max"] == "45 | Good"
-    requests = [call.kwargs["params"] for call in client.get.call_args_list[:-3]]
+    assert result.summary["VO₂ max"] == "45 mL/(kg·min) | Good"
+    requests = [
+        call.kwargs["params"]
+        for call in client.get.call_args_list
+        if "activityType" not in call.kwargs["params"]
+        and "activitySubType" not in call.kwargs["params"]
+    ]
     assert [params["start"] for params in requests] == [0, 50, 55, 0, 50]
     for params in requests[:3]:
         assert params["startDate"] == params["endDate"] == "2026-12-07"
@@ -631,7 +687,14 @@ def test_date_range_loads_all_pages_without_filtering_the_dashboard_summary():
     rows = [
         {"activityId": index + 1, "activityName": f"Older activity {index}"} for index in range(55)
     ]
-    client.get.side_effect = [rows[:50], rows[50:], [], [newest], [], [], []]
+    activity_pages = iter([rows[:50], rows[50:], [], [newest]])
+
+    def get_page(path, *, params):
+        if "activityType" in params or "activitySubType" in params:
+            return []
+        return next(activity_pages)
+
+    client.get.side_effect = get_page
 
     snapshot = _fetch_snapshot(
         client, datetime(2026, 12, 11, tzinfo=UTC), ("2026-01-01", "2026-01-31")
@@ -642,7 +705,7 @@ def test_date_range_loads_all_pages_without_filtering_the_dashboard_summary():
         f"Older activity {index}" for index in range(55)
     ]
     assert snapshot.summary["Latest activity"].startswith("Newest ride |")
-    assert snapshot.summary["VO₂ max"] == "45 | Good"
+    assert snapshot.summary["VO₂ max"] == "45 mL/(kg·min) | Good"
     requests = [call.kwargs["params"] for call in client.get.call_args_list]
     assert [request["start"] for request in requests[:3]] == [0, 50, 55]
     for request in requests[:3]:
@@ -668,7 +731,7 @@ def test_dashboard_reports_unavailable_when_a_run_has_invalid_distance(distance)
     result = fetch_dashboard(client, datetime(2026, 11, 16, tzinfo=UTC))
 
     assert result["Weekly totals"].splitlines()[1] == (
-        "Running: Distance: Not available | Duration: 00:20 | 60 kcal"
+        "Running: Distance: Not available | Duration: 00:20 | Calories burned: 60 kcal"
     )
 
 
@@ -679,7 +742,7 @@ def test_dashboard_handles_missing_values():
     client.get.return_value = []
     result = fetch_dashboard(client, datetime(2026, 11, 21, tzinfo=UTC))
     assert result["Weekly totals"].splitlines()[1:] == [
-        f"{sport}: 0.00 km (0.00 mi) | Duration: 00:00 | 0 kcal"
+        f"{sport}: 0.00 km | Duration: 00:00 | Calories burned: 0 kcal"
         for sport in ("Running", "Cycling", "Weight training")
     ]
     assert result["Sleep"] == "Not available"
