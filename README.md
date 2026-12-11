@@ -32,9 +32,11 @@ Run `.\.venv\Scripts\garmin-workouts.exe gui` and select **Refresh data**. The d
 
 Weekly mileage shows running distance in kilometers and miles from Monday through today. It uses Garmin's running activity category, including subtypes and running legs of multisport activities. A week with no runs shows zero. If any run has missing or invalid distance, the total shows **Not available**.
 
-The **Activities** tab shows the 30 most recent activities, including multisport legs, with local start time, name, type, duration, distance, average and maximum heart rate, calories burned, and maximum speed. Missing values are shown as `NA`.
+The **Activities** tab shows the 30 most recent activities, including multisport legs, with local start time, name, type, duration, distance, heart rate, and calories burned. **Avg./max HR (bpm)** shows the average followed by the maximum, for example `128/171`. The **Avg./max pace (min/km)** and **Avg./max speed (km/h)** columns show the average followed by the fastest value, for example `05:23/03:42` and `26.10/31.50`. Missing values are shown as `NA`.
 
-The **Sleep** tab shows 15 days of sleep, including today. It lists the local start and end times, total sleep duration, and time spent in deep sleep, light sleep, REM, and awake.
+Choose a **Start date** and **End date** with the **Calendar** buttons or enter them as `YYYY-MM-DD`. Select **Load** to retrieve all activities in that range, including both dates. Clear both fields and select **Load** to return to the 30 most recent activities.
+
+The **Sleep** tab defaults to 15 days, including today. Choose a **Start date** and **End date** with the **Calendar** buttons or enter them as `YYYY-MM-DD`, then select **Load**. Clear both fields and click **Load** to return to the default view. The table shows local start and end times, total sleep duration, time spent in deep sleep, light sleep, REM, and awake, and daily resting heart rate in bpm.
 
 ## Outputs
 

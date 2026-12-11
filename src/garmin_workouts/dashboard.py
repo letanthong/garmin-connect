@@ -6,7 +6,8 @@ import math
 import queue
 import threading
 import tkinter as tk
-from collections.abc import Iterable
+from argparse import ArgumentTypeError
+from collections.abc import Callable, Iterable, Iterator
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, timedelta
 from itertools import chain, islice
@@ -17,13 +18,16 @@ from typing import Any, Literal
 import requests
 from garmin_personal_api import GarminPersonalApiError, HttpError
 
-from .cli import authenticated_client, discover_key
+from .cli import authenticated_client, discover_key, iso_date
+from .date_picker import open_calendar
 from .export import iter_activities
 
 UNAVAILABLE = "Not available"
 WEEKLY_MILEAGE = "Weekly mileage"
 _ACTIVITY_NA = "NA"
 _ACTIVITY_HISTORY_LIMIT = 30
+_PACE_ACTIVITY_TYPES = frozenset({"running", "treadmill_running", "walking", "trail_running"})
+_CYCLING_ACTIVITY_TYPES = frozenset({"cycling", "indoor_cycling"})
 _SLEEP_FIELDS = (
     "sleepTimeSeconds",
     "deepSleepSeconds",
@@ -32,9 +36,12 @@ _SLEEP_FIELDS = (
     "awakeSleepSeconds",
 )
 _SLEEP_HISTORY_DAYS = 15
+_SLEEP_SUMMARY_DAYS = 31
 
 type ActivityRow = tuple[str, ...]
+type DateRange = tuple[str, str]
 type SleepRow = tuple[str, ...]
+type LoadTarget = Literal["all", "activities", "sleep"]
 
 
 @dataclass(frozen=True)
@@ -172,46 +179,118 @@ def _sleep_summary(records: list[Any]) -> str:
     )
 
 
-def _sleep_history(records: list[Any], today: date) -> list[SleepRow]:
+def _resting_heart_rate(client: Any, day: date) -> str:
+    try:
+        data = client.get_daily_heart_rate(day)
+    except HttpError as exc:
+        if exc.status_code == 404:
+            return UNAVAILABLE
+        raise
+    if data is None:
+        return UNAVAILABLE
+    if not isinstance(data, dict):
+        raise ValueError("Unexpected daily heart rate data from Garmin")
+    value = _measurement(data.get("restingHeartRate"))
+    return f"{value:g}" if value else UNAVAILABLE
+
+
+def _sleep_history(client: Any, records: list[Any], start: date, end: date) -> list[SleepRow]:
     by_date: dict[str, dict[str, Any]] = {}
     for record in records:
         if isinstance(record, dict) and isinstance(record.get("calendarDate"), str):
             by_date.setdefault(record["calendarDate"], record)
 
     rows = []
-    for offset in range(_SLEEP_HISTORY_DAYS):
-        day = (today - timedelta(days=offset)).isoformat()
-        record = by_date.get(day, {})
+    for offset in range((end - start).days + 1):
+        day = end - timedelta(days=offset)
+        date_text = day.isoformat()
+        record = by_date.get(date_text, {})
         rows.append(
             (
-                day,
+                date_text,
                 _sleep_timestamp(record, "Start"),
                 _sleep_timestamp(record, "End"),
                 *_sleep_durations(record),
+                _resting_heart_rate(client, day),
             )
         )
     return rows
 
 
+def _format_pace(speed: int | float | None) -> str:
+    if not speed:
+        return _ACTIVITY_NA
+    seconds_per_km = 1000 / speed
+    if not 0 < seconds_per_km < math.inf:
+        return _ACTIVITY_NA
+    minutes, seconds = divmod(round(seconds_per_km), 60)
+    return f"{minutes:02d}:{seconds:02d}"
+
+
+def _format_speed(speed: int | float | None) -> str:
+    return f"{speed * 3.6:.2f}" if speed is not None else _ACTIVITY_NA
+
+
 def _activity_row(activity: dict[str, Any]) -> ActivityRow:
     start = _format_timestamp(activity.get("startTimeLocal"), timespec="minutes")
+    activity_type = _activity_type(activity)
     duration = _measurement(activity.get("duration"))
     distance = _measurement(activity.get("distance"))
     average_hr = _measurement(activity.get("averageHR"))
     max_hr = _measurement(activity.get("maxHR"))
+    heart_rate = "/".join(f"{rate:g}" if rate else _ACTIVITY_NA for rate in (average_hr, max_hr))
     calories = _measurement(activity.get("calories"))
+    average_speed = _measurement(activity.get("averageSpeed"))
+    if not average_speed and distance and duration:
+        average_speed = _measurement(distance / duration)
     max_speed = _measurement(activity.get("maxSpeed"))
+    pace_pair = speed_pair = f"{_ACTIVITY_NA}/{_ACTIVITY_NA}"
+    if activity_type in _PACE_ACTIVITY_TYPES:
+        pace_pair = f"{_format_pace(average_speed)}/{_format_pace(max_speed)}"
+    else:
+        average = (
+            _format_speed(average_speed)
+            if activity_type in _CYCLING_ACTIVITY_TYPES
+            else _ACTIVITY_NA
+        )
+        speed_pair = f"{average}/{_format_speed(max_speed)}"
     return (
         start if start != UNAVAILABLE else _ACTIVITY_NA,
         str(activity.get("activityName") or _ACTIVITY_NA),
-        _activity_type(activity),
+        activity_type,
         _format_minute_duration(duration, unavailable=_ACTIVITY_NA),
         f"{distance / 1000:.2f}" if distance is not None else _ACTIVITY_NA,
-        f"{average_hr:g}" if average_hr else _ACTIVITY_NA,
-        f"{max_hr:g}" if max_hr else _ACTIVITY_NA,
+        heart_rate,
         f"{calories:g}" if calories is not None else _ACTIVITY_NA,
-        f"{max_speed * 3.6:.2f}" if max_speed is not None else _ACTIVITY_NA,
+        pace_pair,
+        speed_pair,
     )
+
+
+def _parse_date_range(start: str, end: str) -> DateRange | None:
+    start, end = start.strip(), end.strip()
+    if not start and not end:
+        return None
+    if not start or not end:
+        raise ValueError("Enter both a start date and an end date.")
+    try:
+        start, end = iso_date(start), iso_date(end)
+    except ArgumentTypeError as exc:
+        raise ValueError("Enter valid dates in YYYY-MM-DD format.") from exc
+    if start > end:
+        raise ValueError("Start date must be on or before end date.")
+    return start, end
+
+
+def _fetch_activity_rows(client: Any, activity_range: DateRange | None) -> list[ActivityRow]:
+    if activity_range is None:
+        activities = iter_activities(
+            client, page_size=_ACTIVITY_HISTORY_LIMIT, max_activities=_ACTIVITY_HISTORY_LIMIT
+        )
+    else:
+        start, end = activity_range
+        activities = iter_activities(client, start_date=start, end_date=end)
+    return [_activity_row(activity) for activity in activities]
 
 
 def _weekly_mileage(client: Any, today: date) -> str:
@@ -231,11 +310,30 @@ def _weekly_mileage(client: Any, today: date) -> str:
     return f"{meters / 1000:.2f} km ({meters / 1609.344:.2f} mi) | {period}"
 
 
-def _fetch_sleep_summaries(client: Any, today: date) -> list[Any]:
-    records = client.get_daily_sleep_summaries(today - timedelta(days=30), today)
-    if not isinstance(records, list):
-        raise ValueError("Unexpected wellness data from Garmin")
+def _fetch_sleep_summaries(client: Any, start: date, end: date) -> list[Any]:
+    records = []
+    for offset in range(0, (end - start).days + 1, _SLEEP_SUMMARY_DAYS):
+        chunk_start = start + timedelta(days=offset)
+        chunk_end = chunk_start + timedelta(
+            days=min(_SLEEP_SUMMARY_DAYS - 1, (end - chunk_start).days)
+        )
+        chunk = client.get_daily_sleep_summaries(chunk_start, chunk_end)
+        if not isinstance(chunk, list):
+            raise ValueError("Unexpected wellness data from Garmin")
+        records.extend(chunk)
     return records
+
+
+def _sleep_bounds(today: date, sleep_range: DateRange | None) -> tuple[date, date]:
+    if sleep_range is None:
+        return today - timedelta(days=_SLEEP_HISTORY_DAYS - 1), today
+    start, end = sleep_range
+    return date.fromisoformat(start), date.fromisoformat(end)
+
+
+def _fetch_sleep_rows(client: Any, today: date, sleep_range: DateRange | None) -> list[SleepRow]:
+    start, end = _sleep_bounds(today, sleep_range)
+    return _sleep_history(client, _fetch_sleep_summaries(client, start, end), start, end)
 
 
 def _fetch_summary(
@@ -275,20 +373,41 @@ def _fetch_summary(
 
 def fetch_dashboard(client: Any, now: datetime) -> dict[str, str]:
     """Build the dashboard summary for the current local date."""
+    today = now.date()
     return _fetch_summary(
-        client, now, _fetch_sleep_summaries(client, now.date()), iter_activities(client)
+        client,
+        now,
+        _fetch_sleep_summaries(client, today - timedelta(days=_SLEEP_SUMMARY_DAYS - 1), today),
+        iter_activities(client),
     )
 
 
-def _fetch_snapshot(client: Any, now: datetime) -> _DashboardSnapshot:
+def _fetch_snapshot(
+    client: Any,
+    now: datetime,
+    activity_range: DateRange | None = None,
+    sleep_range: DateRange | None = None,
+) -> _DashboardSnapshot:
     today = now.date()
-    sleep_data = _fetch_sleep_summaries(client, today)
-    history = iter_activities(client, page_size=_ACTIVITY_HISTORY_LIMIT)
-    recent = list(islice(history, _ACTIVITY_HISTORY_LIMIT))
+    summary_start = today - timedelta(days=_SLEEP_SUMMARY_DAYS - 1)
+    sleep_data = _fetch_sleep_summaries(client, summary_start, today)
+    history: Iterator[dict[str, Any]] = iter_activities(client, page_size=_ACTIVITY_HISTORY_LIMIT)
+    if activity_range is None:
+        recent = list(islice(history, _ACTIVITY_HISTORY_LIMIT))
+        history = chain(recent, history)
+        activities = [_activity_row(activity) for activity in recent]
+    else:
+        activities = _fetch_activity_rows(client, activity_range)
+    start, end = _sleep_bounds(today, sleep_range)
+    history_sleep_data = (
+        sleep_data
+        if summary_start <= start and end <= today
+        else _fetch_sleep_summaries(client, start, end)
+    )
     return _DashboardSnapshot(
-        summary=_fetch_summary(client, now, sleep_data, chain(recent, history)),
-        activities=[_activity_row(activity) for activity in recent],
-        sleep_history=_sleep_history(sleep_data, today),
+        summary=_fetch_summary(client, now, sleep_data, history),
+        activities=activities,
+        sleep_history=_sleep_history(client, history_sleep_data, start, end),
     )
 
 
@@ -322,6 +441,60 @@ def _tab_table(
     return table
 
 
+def _replace_rows(table: ttk.Treeview, rows: Iterable[tuple[str, ...]]) -> None:
+    table.delete(*table.get_children())
+    for row in rows:
+        table.insert("", "end", values=row)
+    table.yview_moveto(0)
+
+
+def _date_controls(
+    parent: ttk.Frame,
+    on_load: Callable[[DateRange | None], None],
+    on_error: Callable[[str], None],
+) -> tuple[ttk.Widget, ...]:
+    fields = ttk.Frame(parent)
+    fields.grid(row=0, column=0, columnspan=2, sticky="w", pady=(0, 6))
+
+    def date_field(label: str) -> tuple[ttk.Entry, ttk.Button]:
+        ttk.Label(fields, text=label).pack(side="left", padx=(0, 6))
+        value = tk.StringVar(fields)
+        entry = ttk.Entry(fields, width=12, textvariable=value)
+        entry.pack(side="left", padx=(0, 4))
+
+        def pick() -> None:
+            try:
+                selected = date.fromisoformat(iso_date(value.get().strip()))
+            except ArgumentTypeError:
+                selected = date.today()
+            open_calendar(
+                calendar_button,
+                selected,
+                lambda day: value.set(day.isoformat()),
+                title=f"Choose {label.lower()}",
+            )
+
+        calendar_button = ttk.Button(fields, text="Calendar", width=8, command=pick)
+        calendar_button.pack(side="left", padx=(0, 12))
+        return entry, calendar_button
+
+    start_entry, start_calendar = date_field("Start date")
+    end_entry, end_calendar = date_field("End date")
+
+    def load() -> None:
+        try:
+            selection = _parse_date_range(start_entry.get(), end_entry.get())
+        except ValueError as exc:
+            on_error(str(exc))
+            return
+        on_load(selection)
+
+    button = ttk.Button(fields, text="Load", command=load)
+    button.pack(side="left")
+    ttk.Label(fields, text="YYYY-MM-DD").pack(side="left", padx=(8, 0))
+    return start_entry, start_calendar, end_entry, end_calendar, button
+
+
 def run_dashboard(key_file: Path | None, timeout: float, refresh_token: bool) -> None:
     root = tk.Tk()
     root.title("Garmin dashboard")
@@ -333,18 +506,30 @@ def run_dashboard(key_file: Path | None, timeout: float, refresh_token: bool) ->
     status = tk.StringVar(value="Last successful refresh: Never")
     message = tk.StringVar(value="Select Refresh data to load your Garmin data.")
     activity_status = tk.StringVar()
+    sleep_status = tk.StringVar()
+    active_ranges: dict[str, DateRange | None] = {"activities": None, "sleep": None}
     values = {
         name: tk.StringVar(value=UNAVAILABLE)
         for name in ("VO₂ max", "Today's steps", "Sleep", "Latest activity", WEEKLY_MILEAGE)
     }
-    results: queue.Queue[tuple[_DashboardSnapshot | None, str]] = queue.Queue()
+    results: queue.Queue[tuple[_DashboardSnapshot | list[tuple[str, ...]] | None, str]] = (
+        queue.Queue()
+    )
     progress = ttk.Progressbar(actions, mode="indeterminate", length=110)
 
-    def worker() -> None:
+    def worker(
+        target: LoadTarget, activity_range: DateRange | None, sleep_range: DateRange | None
+    ) -> None:
         try:
             key = discover_key(key_file)
             with authenticated_client(key, timeout, refresh_token) as client:
-                data = _fetch_snapshot(client, datetime.now().astimezone())
+                now = datetime.now().astimezone()
+                if target == "activities":
+                    data = _fetch_activity_rows(client, activity_range)
+                elif target == "sleep":
+                    data = _fetch_sleep_rows(client, now.date(), sleep_range)
+                else:
+                    data = _fetch_snapshot(client, now, activity_range, sleep_range)
             stamp = _format_timestamp(datetime.now().astimezone())
             results.put((data, stamp))
         except HttpError as exc:
@@ -358,43 +543,68 @@ def run_dashboard(key_file: Path | None, timeout: float, refresh_token: bool) ->
         except Exception:
             results.put((None, "Could not load Garmin data due to an unexpected error."))
 
-    def poll() -> None:
+    def set_busy(busy: bool) -> None:
+        for control in (button, *activity_controls, *sleep_controls):
+            control.state(["disabled" if busy else "!disabled"])
+
+    def show_activity_rows(rows: list[ActivityRow], selection: DateRange | None) -> None:
+        _replace_rows(activity_table, rows)
+        label = f"Activities shown: {len(rows)}" if rows else "No activities recorded"
+        if selection is not None:
+            start, end = selection
+            label += f" ({start} to {end})"
+        activity_status.set(label)
+
+    def show_sleep_rows(rows: list[SleepRow]) -> None:
+        _replace_rows(sleep_table, rows)
+        start, end = rows[-1][0], rows[0][0]
+        sleep_status.set(f"Sleep dates shown: {len(rows)} ({start} to {end})")
+
+    def poll(target: LoadTarget, selection: DateRange | None) -> None:
         try:
             data, detail = results.get_nowait()
         except queue.Empty:
-            root.after(100, poll)
+            root.after(100, poll, target, selection)
             return
         progress.stop()
-        button.state(["!disabled"])
+        set_busy(False)
         if data is None:
             message.set(detail + " Previous values are retained.")
-        else:
+            return
+        if isinstance(data, _DashboardSnapshot):
             for name, value in data.summary.items():
                 values[name].set(value)
-            for table, rows in (
-                (activity_table, data.activities),
-                (sleep_table, data.sleep_history),
-            ):
-                table.delete(*table.get_children())
-                for row in rows:
-                    table.insert("", "end", values=row)
-                table.yview_moveto(0)
-            activity_status.set(
-                f"Activities shown: {len(data.activities)}"
-                if data.activities
-                else "No activities recorded."
-            )
+            show_activity_rows(data.activities, active_ranges["activities"])
+            show_sleep_rows(data.sleep_history)
             status.set(f"Last successful refresh: {detail}")
             message.set("Refresh complete.")
+        elif target == "activities":
+            show_activity_rows(data, selection)
+            active_ranges["activities"] = selection
+            message.set("Activities loaded.")
+        else:
+            show_sleep_rows(data)
+            active_ranges["sleep"] = selection
+            message.set("Sleep loaded.")
 
-    def refresh() -> None:
-        button.state(["disabled"])
-        message.set("Refreshing Garmin data…")
+    def begin_load(target: LoadTarget, selection: DateRange | None = None) -> None:
+        activity_range = selection if target == "activities" else active_ranges["activities"]
+        sleep_range = selection if target == "sleep" else active_ranges["sleep"]
+        set_busy(True)
+        message.set(
+            {
+                "all": "Refreshing Garmin data…",
+                "activities": "Loading activities…",
+                "sleep": "Loading sleep…",
+            }[target]
+        )
         progress.start()
-        threading.Thread(target=worker, daemon=True).start()
-        root.after(100, poll)
+        threading.Thread(
+            target=worker, args=(target, activity_range, sleep_range), daemon=True
+        ).start()
+        root.after(100, poll, target, selection)
 
-    button = ttk.Button(actions, text="Refresh data", command=refresh)
+    button = ttk.Button(actions, text="Refresh data", command=lambda: begin_load("all"))
     button.pack(side="left")
     progress.pack(side="left", padx=12)
     ttk.Label(frame, textvariable=status).pack(anchor="w", pady=(12, 0))
@@ -415,8 +625,13 @@ def run_dashboard(key_file: Path | None, timeout: float, refresh_token: bool) ->
 
     activities = ttk.Frame(tabs, padding=8)
     tabs.add(activities, text="Activities")
+    activity_controls = _date_controls(
+        activities,
+        lambda selection: begin_load("activities", selection),
+        message.set,
+    )
     ttk.Label(activities, textvariable=activity_status).grid(
-        row=0, column=0, sticky="w", pady=(0, 6)
+        row=1, column=0, sticky="w", pady=(0, 6)
     )
     activity_table = _tab_table(
         activities,
@@ -426,17 +641,21 @@ def run_dashboard(key_file: Path | None, timeout: float, refresh_token: bool) ->
             ("type", "Type", 115, "w"),
             ("duration", "Duration", 75, "e"),
             ("distance", "Distance (km)", 90, "e"),
-            ("average_hr", "Avg. HR (bpm)", 95, "e"),
-            ("max_hr", "Max HR (bpm)", 95, "e"),
+            ("heart_rate", "Avg./max HR (bpm)", 125, "e"),
             ("calories", "Calories (kcal)", 95, "e"),
-            ("max_speed", "Max speed (km/h)", 115, "e"),
+            ("pace", "Avg./max pace (min/km)", 155, "e"),
+            ("speed", "Avg./max speed (km/h)", 155, "e"),
         ),
-        row=1,
+        row=2,
         stretch_column="name",
     )
 
     sleep = ttk.Frame(tabs, padding=8)
     tabs.add(sleep, text="Sleep")
+    sleep_controls = _date_controls(
+        sleep, lambda selection: begin_load("sleep", selection), message.set
+    )
+    ttk.Label(sleep, textvariable=sleep_status).grid(row=1, column=0, sticky="w", pady=(0, 6))
     sleep_table = _tab_table(
         sleep,
         (
@@ -448,6 +667,8 @@ def run_dashboard(key_file: Path | None, timeout: float, refresh_token: bool) ->
             ("light", "Light sleep", 82, "e"),
             ("rem", "REM", 82, "e"),
             ("awake", "Awake", 82, "e"),
+            ("resting_hr", "Resting heart rate (bpm)", 155, "e"),
         ),
+        row=2,
     )
     root.mainloop()

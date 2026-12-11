@@ -1,5 +1,16 @@
 # Implementation log
 
+- 2026-12-11 12:12:36 — Split average and maximum pace and speed into separate columns in v0.8.1.
+- 2026-12-11 12:05:50 — Added calendar pickers to the Activities and Sleep date filters in v0.8.0.
+- 2026-12-11 11:56:13 — Combined average and maximum pace or speed in one Activities column in v0.7.5.
+- 2026-12-11 11:52:18 — Combined average and maximum heart rate in one Activities column in v0.7.4.
+- 2026-12-11 11:49:44 — Combined average pace and speed in one Activities column in v0.7.3.
+- 2026-12-11 11:44:47 — Added average speed in km/h for cycling and indoor cycling in v0.7.2.
+- 2026-12-11 11:41:54 — Renamed the Activities and Sleep date-range buttons to Load in v0.7.1.
+- 2026-12-11 11:37:29 — Added independent start and end date filters and a Load sleep button in v0.7.0.
+- 2026-12-11 11:32:03 — Added average and fastest pace for running and walking activity types in v0.6.1.
+- 2026-12-11 11:25:11 — Added start and end date filters and a Load activities button in v0.6.0.
+- 2026-12-11 11:16:58 — Added Garmin's daily resting heart rate to the Sleep tab in v0.5.1.
 - 2026-12-11 00:16:12 — Replaced Today activities with a 30-entry Activities tab showing workout metrics in v0.5.0.
 - 2026-12-11 00:08:35 — Added a 15-day Sleep tab with start and end times and five duration fields in v0.4.0.
 - 2026-12-11 00:02:57 — Expanded the latest activity summary with distance, duration, average heart rate, and calories in v0.3.7.
