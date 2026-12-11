@@ -2,12 +2,14 @@
 
 from __future__ import annotations
 
+import ctypes
 import math
 import queue
 import threading
 import tkinter as tk
 from argparse import ArgumentTypeError
-from collections.abc import Callable, Iterable
+from collections.abc import Callable
+from ctypes import wintypes
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
@@ -20,9 +22,12 @@ from garmin_personal_api import GarminPersonalApiError, HttpError
 from .cli import authenticated_client, discover_key, iso_date
 from .date_picker import open_calendar
 from .export import iter_activities
+from .table_view import TableView
 
 UNAVAILABLE = "Not available"
 WEEKLY_TOTALS = "Weekly totals"
+TODAYS_ACTIVITIES = "Today's activities"
+TODAYS_STEPS = "Today's steps"
 _ACTIVITY_UNAVAILABLE = "--"
 _PACE_ACTIVITY_TYPES = frozenset({"running", "treadmill_running", "walking", "trail_running"})
 _CYCLING_ACTIVITY_TYPES = frozenset({"cycling", "indoor_cycling"})
@@ -58,6 +63,11 @@ class _MileageTotals:
 class _MileageReport:
     defaults: list[tuple[str, _MileageTotals]]
     custom: tuple[_MileageTotals, ...]
+
+
+@dataclass(frozen=True)
+class _StepUpdate:
+    value: str
 
 
 @dataclass(frozen=True)
@@ -416,38 +426,40 @@ def _fetch_sleep_rows(client: Any, today: date, sleep_range: DateRange | None) -
     return _sleep_history(client, _fetch_sleep_summaries(client, start, end), start, end)
 
 
-def _fetch_summary(
-    client: Any, now: datetime, sleep_data: list[Any], history: Iterable[dict[str, Any]]
-) -> tuple[dict[str, str], _MileageTotals]:
-    today = now.date()
+def _fetch_todays_steps(client: Any, today: date) -> str:
     date_text = today.isoformat()
-    steps_data = client.get_daily_steps(today, today)
-    if not isinstance(steps_data, list):
-        raise ValueError("Unexpected wellness data from Garmin")
-    steps = next(
-        (
-            x.get("totalSteps")
-            for x in steps_data
-            if isinstance(x, dict) and x.get("calendarDate") == date_text
-        ),
-        None,
-    )
-    latest = None
+    records = client.get_daily_steps(today, today)
+    if not isinstance(records, list):
+        raise ValueError("Unexpected daily step data from Garmin")
+    for record in records:
+        if isinstance(record, dict) and record.get("calendarDate") == date_text:
+            count = record.get("totalSteps")
+            if type(count) is int and count >= 0:
+                return str(count)
+    return UNAVAILABLE
+
+
+def _fetch_summary(
+    client: Any, today: date, sleep_data: list[Any], steps: str
+) -> tuple[dict[str, str], _MileageTotals]:
+    date_text = today.isoformat()
     vo2_text = UNAVAILABLE
-    for activity in history:
-        if latest is None:
-            latest = activity
+    for activity in iter_activities(client):
         vo2 = _measurement(activity.get("vO2MaxValue"))
         if vo2 is not None:
             vo2_text = f"{vo2} mL/(kg·min) | {_vo2_rating(vo2)}"
             break
 
     weekly_mileage = _fetch_mileage(client, _calendar_week(today))
+    today_activities = "\n\n".join(
+        _activity_summary(activity)
+        for activity in iter_activities(client, start_date=date_text, end_date=date_text)
+    )
     summary = {
         "VO₂ max": vo2_text,
-        "Today's steps": str(steps) if steps is not None else UNAVAILABLE,
+        TODAYS_STEPS: steps,
         "Sleep": _sleep_summary(sleep_data),
-        "Latest activity": _activity_summary(latest) if latest is not None else UNAVAILABLE,
+        TODAYS_ACTIVITIES: today_activities or "No activities recorded today",
         WEEKLY_TOTALS: _weekly_totals_text(weekly_mileage),
     }
     return summary, weekly_mileage
@@ -458,9 +470,9 @@ def fetch_dashboard(client: Any, now: datetime) -> dict[str, str]:
     today = now.date()
     summary, _ = _fetch_summary(
         client,
-        now,
+        today,
         _fetch_sleep_summaries(client, today - timedelta(days=_SLEEP_SUMMARY_DAYS - 1), today),
-        iter_activities(client),
+        _fetch_todays_steps(client, today),
     )
     return summary
 
@@ -471,6 +483,8 @@ def _fetch_snapshot(
     activity_range: DateRange | None = None,
     sleep_range: DateRange | None = None,
     mileage_ranges: tuple[DateRange, ...] = (),
+    *,
+    steps: str | None = None,
 ) -> _DashboardSnapshot:
     today = now.date()
     summary_start = today - timedelta(days=_SLEEP_SUMMARY_DAYS - 1)
@@ -482,7 +496,9 @@ def _fetch_snapshot(
         if summary_start <= start and end <= today
         else _fetch_sleep_summaries(client, start, end)
     )
-    summary, weekly_mileage = _fetch_summary(client, now, sleep_data, iter_activities(client))
+    if steps is None:
+        steps = _fetch_todays_steps(client, today)
+    summary, weekly_mileage = _fetch_summary(client, today, sleep_data, steps)
     return _DashboardSnapshot(
         summary=summary,
         activities=activities,
@@ -491,37 +507,76 @@ def _fetch_snapshot(
     )
 
 
+def _show_summary_fields(parent: ttk.Frame, values: dict[str, tk.StringVar]) -> None:
+    canvas = tk.Canvas(
+        parent,
+        width=1,
+        height=1,
+        highlightthickness=0,
+        background=ttk.Style(parent).lookup("TFrame", "background"),
+        yscrollincrement=16,
+    )
+    scrollbar = ttk.Scrollbar(parent, orient="vertical", command=canvas.yview)
+    canvas.configure(yscrollcommand=scrollbar.set)
+    scrollbar.pack(side="right", fill="y")
+    canvas.pack(side="left", fill="both", expand=True)
+    panel = ttk.Frame(canvas)
+    window = canvas.create_window(0, 0, window=panel, anchor="nw")
+    panel.columnconfigure(1, weight=1)
+    panel.bind("<Configure>", lambda _: canvas.configure(scrollregion=canvas.bbox(window)))
+    canvas.bind("<Configure>", lambda event: canvas.itemconfigure(window, width=event.width))
+
+    def scroll(event: tk.Event) -> None:
+        direction = -1 if event.delta > 0 else 1
+        canvas.yview_scroll(direction * max(1, abs(event.delta) // 120), "units")
+
+    canvas.bind("<MouseWheel>", scroll)
+    panel.bind("<MouseWheel>", scroll)
+    for row, (name, value) in enumerate(values.items()):
+        label = ttk.Label(panel, text=name + ":")
+        label.grid(row=row, column=0, sticky="nw", padx=(0, 16), pady=5)
+        field = ttk.Label(panel, textvariable=value, wraplength=470, justify="left")
+        field.grid(row=row, column=1, sticky="nw", pady=5)
+        label.bind("<MouseWheel>", scroll)
+        field.bind("<MouseWheel>", scroll)
+
+
 def _tab_table(
     parent: ttk.Frame,
     columns: tuple[tuple[str, str, str], ...],
     *,
     row: int = 0,
-    min_column_width: int = 120,
+    min_column_width: int | None = None,
 ) -> ttk.Treeview:
     parent.columnconfigure(0, weight=1)
     parent.rowconfigure(row, weight=1)
     keys = [key for key, _, _ in columns]
     table = ttk.Treeview(parent, columns=keys, show="headings", selectmode="browse")
-    heading_font = font.Font(
-        root=parent, font=ttk.Style(parent).lookup("Treeview.Heading", "font") or "TkHeadingFont"
-    )
-    minimum_width = max(
-        min_column_width, max(heading_font.measure(title) for _, title, _ in columns) + 16
-    )
     for key, title, anchor in columns:
         table.heading(key, text=title, anchor=anchor)
-        table.column(key, width=minimum_width, minwidth=minimum_width, anchor=anchor, stretch=True)
+        table.column(key, anchor=anchor)
 
-    def balance_widths() -> None:
-        # Preserve the width Tk allocated to the table and redistribute its rounding remainder.
-        current = [table.column(key, "width") for key in keys]
-        width, remainder = divmod(sum(current), len(keys))
-        for index, key in enumerate(keys):
-            target = width + (index < remainder)
-            if target != current[index]:
-                table.column(key, width=target)
+    if min_column_width is not None:
+        heading_font = font.Font(
+            root=parent,
+            font=ttk.Style(parent).lookup("Treeview.Heading", "font") or "TkHeadingFont",
+        )
+        minimum_width = max(
+            min_column_width, max(heading_font.measure(title) for _, title, _ in columns) + 16
+        )
+        for key in keys:
+            table.column(key, width=minimum_width, minwidth=minimum_width, stretch=True)
 
-    table.bind("<Configure>", lambda _event: table.after_idle(balance_widths), add="+")
+        def balance_widths() -> None:
+            # Preserve the width Tk allocated and redistribute its rounding remainder.
+            current = [table.column(key, "width") for key in keys]
+            width, remainder = divmod(sum(current), len(keys))
+            for index, key in enumerate(keys):
+                target = width + (index < remainder)
+                if target != current[index]:
+                    table.column(key, width=target)
+
+        table.bind("<Configure>", lambda _event: table.after_idle(balance_widths), add="+")
     vertical = ttk.Scrollbar(parent, orient="vertical", command=table.yview)
     horizontal = ttk.Scrollbar(parent, orient="horizontal", command=table.xview)
     table.configure(yscrollcommand=vertical.set, xscrollcommand=horizontal.set)
@@ -529,13 +584,6 @@ def _tab_table(
     vertical.grid(row=row, column=1, sticky="ns")
     horizontal.grid(row=row + 1, column=0, sticky="ew")
     return table
-
-
-def _replace_rows(table: ttk.Treeview, rows: Iterable[tuple[str, ...]]) -> None:
-    table.delete(*table.get_children())
-    for row in rows:
-        table.insert("", "end", values=row)
-    table.yview_moveto(0)
 
 
 def _date_controls(
@@ -581,22 +629,53 @@ def _date_controls(
 
     button = ttk.Button(fields, text="Load", command=load)
     button.pack(side="left")
-    ttk.Label(fields, text="YYYY-MM-DD").pack(side="left", padx=(8, 0))
+    # ttk.Label(fields, text="YYYY-MM-DD").pack(side="left", padx=(8, 0))
     return start_entry, start_calendar, end_entry, end_calendar, button
+
+
+def _size_dashboard_window(root: tk.Tk) -> None:
+    root.update_idletasks()
+    left = top = 0
+    available_width, available_height = root.winfo_screenwidth(), root.winfo_screenheight()
+    if root.tk.call("tk", "windowingsystem") == "win32":
+        work_area = wintypes.RECT()
+        # SPI_GETWORKAREA excludes the Windows taskbar.
+        if ctypes.windll.user32.SystemParametersInfoW(0x0030, 0, ctypes.byref(work_area), 0):
+            left, top = work_area.left, work_area.top
+            available_width = work_area.right - left
+            available_height = work_area.bottom - top
+
+    frame_width = round(root.winfo_fpixels("6p"))
+    frame_height = round(root.winfo_fpixels("18p"))
+    margin = round(root.winfo_fpixels("6p"))
+    max_width = max(1, available_width - frame_width - margin)
+    max_height = max(1, available_height - frame_height - 2 * margin)
+    min_width, min_height = min(680, max_width), min(410, max_height)
+    # 130% of the previous 744 × 436 startup size at 96 DPI.
+    preferred_width, preferred_height = 967, 567
+    scale = min(
+        round(root.winfo_fpixels("1i")) / 96,
+        max_width / preferred_width,
+        max_height / preferred_height,
+    )
+    width = max(min_width, round(preferred_width * scale))
+    height = max(min_height, round(preferred_height * scale))
+    x = left + (available_width - width - frame_width) // 2
+    y = top + (available_height - height - frame_height) // 2
+    root.minsize(min_width, min_height)
+    root.geometry(f"{width}x{height}+{x}+{y}")
 
 
 def run_dashboard(key_file: Path | None, timeout: float, refresh_token: bool) -> None:
     root = tk.Tk()
+    root.withdraw()
     root.title("Garmin dashboard")
-    root.minsize(680, 410)
     frame = ttk.Frame(root, padding=18)
     frame.pack(fill="both", expand=True)
     actions = ttk.Frame(frame)
     actions.pack(fill="x")
-    status = tk.StringVar(value="Last successful refresh: Never")
-    message = tk.StringVar(value="Select Refresh data to load your Garmin data.")
-    activity_status = tk.StringVar()
-    sleep_status = tk.StringVar()
+    status = tk.StringVar(value="Last successful update: Never")
+    message = tk.StringVar(value="Select Update to load your Garmin data.")
     mileage_report: _MileageReport | None = None
     active_ranges: dict[str, DateRange | None] = {
         "activities": None,
@@ -604,10 +683,18 @@ def run_dashboard(key_file: Path | None, timeout: float, refresh_token: bool) ->
     }
     values = {
         name: tk.StringVar(value=UNAVAILABLE)
-        for name in ("VO₂ max", "Today's steps", "Sleep", "Latest activity", WEEKLY_TOTALS)
+        for name in ("VO₂ max", TODAYS_STEPS, "Sleep", TODAYS_ACTIVITIES, WEEKLY_TOTALS)
     }
     results: queue.Queue[
-        tuple[_DashboardSnapshot | _ActivityHistory | _MileageReport | list[SleepRow] | None, str]
+        tuple[
+            _DashboardSnapshot
+            | _StepUpdate
+            | _ActivityHistory
+            | _MileageReport
+            | list[SleepRow]
+            | None,
+            str,
+        ]
     ] = queue.Queue()
     progress = ttk.Progressbar(actions, mode="indeterminate", length=110)
 
@@ -635,13 +722,20 @@ def run_dashboard(key_file: Path | None, timeout: float, refresh_token: bool) ->
                         custom_ranges = (selection,) if selection is not None else ()
                         data = _fetch_mileage_report(client, now.date(), custom_ranges)
                 else:
+                    steps = _fetch_todays_steps(client, now.date())
+                    results.put((_StepUpdate(steps), ""))
                     custom_ranges = (
                         tuple(totals.period for totals in previous_mileage.custom)
                         if previous_mileage is not None
                         else ()
                     )
                     data = _fetch_snapshot(
-                        client, now, ranges["activities"], ranges["sleep"], custom_ranges
+                        client,
+                        now,
+                        ranges["activities"],
+                        ranges["sleep"],
+                        custom_ranges,
+                        steps=steps,
                     )
             stamp = _format_timestamp(datetime.now().astimezone())
             results.put((data, stamp))
@@ -660,18 +754,8 @@ def run_dashboard(key_file: Path | None, timeout: float, refresh_token: bool) ->
         for control in (button, *activity_controls, *sleep_controls, *mileage_controls):
             control.state(["disabled" if busy else "!disabled"])
 
-    def show_activity_history(history: _ActivityHistory) -> None:
-        _replace_rows(activity_table, history.rows)
-        start, end = history.period
-        label = (
-            f"Activities shown: {len(history.rows)}" if history.rows else "No activities recorded"
-        )
-        activity_status.set(f"{label} ({start} to {end})")
-
     def show_sleep_rows(rows: list[SleepRow]) -> None:
-        _replace_rows(sleep_table, rows)
-        start, end = rows[-1][0], rows[0][0]
-        sleep_status.set(f"Sleep dates shown: {len(rows)} ({start} to {end})")
+        sleep_view.load(rows, (rows[-1][0], rows[0][0]))
 
     def show_mileage(report: _MileageReport, *, reveal_custom: bool = False) -> None:
         nonlocal mileage_report
@@ -687,30 +771,38 @@ def run_dashboard(key_file: Path | None, timeout: float, refresh_token: bool) ->
                 mileage_table.insert("", "end", values=row)
         mileage_table.yview_moveto(1 if reveal_custom and report.custom else 0)
 
-    def poll(selection: DateRange | None) -> None:
+    def poll(selection: DateRange | None, steps_refreshed: bool = False) -> None:
         try:
             data, detail = results.get_nowait()
         except queue.Empty:
-            root.after(100, poll, selection)
+            root.after(100, poll, selection, steps_refreshed)
+            return
+        if isinstance(data, _StepUpdate):
+            values[TODAYS_STEPS].set(data.value)
+            message.set("Today's steps refreshed. Updating other Garmin data…")
+            root.after_idle(poll, selection, True)
             return
         progress.stop()
         set_busy(False)
         if data is None:
-            message.set(detail + " Previous values are retained.")
+            if steps_refreshed:
+                message.set(detail + " Today's steps were updated. Other values are retained.")
+            else:
+                message.set(detail + " Previous values are retained.")
             return
         if isinstance(data, _DashboardSnapshot):
             for name, value in data.summary.items():
                 values[name].set(value)
-            show_activity_history(data.activities)
+            activity_view.load(data.activities.rows, data.activities.period)
             show_sleep_rows(data.sleep_history)
             show_mileage(data.mileage)
-            status.set(f"Last successful refresh: {detail}")
-            message.set("Refresh complete.")
+            status.set(f"Last successful update: {detail}")
+            message.set("Update complete.")
         elif isinstance(data, _MileageReport):
             show_mileage(data, reveal_custom=True)
             message.set("Mileage loaded.")
         elif isinstance(data, _ActivityHistory):
-            show_activity_history(data)
+            activity_view.load(data.rows, data.period)
             active_ranges["activities"] = selection
             message.set("Activities loaded.")
         else:
@@ -725,7 +817,7 @@ def run_dashboard(key_file: Path | None, timeout: float, refresh_token: bool) ->
         set_busy(True)
         message.set(
             {
-                "all": "Refreshing Garmin data…",
+                "all": "Updating Garmin data…",
                 "activities": "Loading activities…",
                 "sleep": "Loading sleep…",
                 "mileage": "Loading mileage…",
@@ -737,7 +829,7 @@ def run_dashboard(key_file: Path | None, timeout: float, refresh_token: bool) ->
         ).start()
         root.after(100, poll, selection)
 
-    button = ttk.Button(actions, text="Refresh data", command=lambda: begin_load("all"))
+    button = ttk.Button(actions, text="Update", command=lambda: begin_load("all"))
     button.pack(side="left")
     progress.pack(side="left", padx=12)
     ttk.Label(frame, textvariable=status).pack(anchor="w", pady=(12, 0))
@@ -747,14 +839,7 @@ def run_dashboard(key_file: Path | None, timeout: float, refresh_token: bool) ->
     tabs.enable_traversal()
     summary = ttk.Frame(tabs, padding=8)
     tabs.add(summary, text="Summary")
-    summary.columnconfigure(1, weight=1)
-    for row, (name, value) in enumerate(values.items()):
-        ttk.Label(summary, text=name + ":").grid(
-            row=row, column=0, sticky="nw", padx=(0, 16), pady=5
-        )
-        ttk.Label(summary, textvariable=value, wraplength=470, justify="left").grid(
-            row=row, column=1, sticky="nw", pady=5
-        )
+    _show_summary_fields(summary, values)
 
     activities = ttk.Frame(tabs, padding=8)
     tabs.add(activities, text="Activities")
@@ -763,22 +848,35 @@ def run_dashboard(key_file: Path | None, timeout: float, refresh_token: bool) ->
         lambda selection: begin_load("activities", selection),
         message.set,
     )
-    ttk.Label(activities, textvariable=activity_status).grid(
-        row=1, column=0, sticky="w", pady=(0, 6)
-    )
+    activity_status = ttk.Label(activities)
+    activity_status.grid(row=1, column=0, sticky="w", pady=(0, 6))
     activity_table = _tab_table(
         activities,
         (
             ("start", "Local start", "w"),
             ("name", "Name", "w"),
             ("duration", "Duration", "e"),
-            ("distance", "Distance (km)", "e"),
-            ("heart_rate", "Avg./max HR (bpm)", "e"),
-            ("calories", "Calories burned (kcal)", "e"),
-            ("pace", "Avg./max pace (mm:ss/km)", "e"),
-            ("speed", "Avg./max speed (km/h)", "e"),
+            ("distance", "Dist. (km)", "e"),
+            ("heart_rate", "HR (bpm)", "e"),
+            ("calories", "Calories (kcal)", "e"),
+            ("pace", "Pace (min/km)", "e"),
+            ("speed", "Speed (km/h)", "e"),
         ),
         row=2,
+    )
+    activity_view = TableView(
+        activity_table,
+        activity_status,
+        {
+            "duration": "duration",
+            "distance": "number",
+            "heart_rate": "number_pair",
+            "calories": "number",
+            "pace": "duration_pair",
+            "speed": "number_pair",
+        },
+        samples={"start": "8888-88-88 88:88", "name": "Activity name"},
+        fit_to_data=("start", "name"),
     )
 
     sleep = ttk.Frame(tabs, padding=8)
@@ -786,7 +884,8 @@ def run_dashboard(key_file: Path | None, timeout: float, refresh_token: bool) ->
     sleep_controls = _date_controls(
         sleep, lambda selection: begin_load("sleep", selection), message.set
     )
-    ttk.Label(sleep, textvariable=sleep_status).grid(row=1, column=0, sticky="w", pady=(0, 6))
+    sleep_status = ttk.Label(sleep)
+    sleep_status.grid(row=1, column=0, sticky="w", pady=(0, 6))
     sleep_table = _tab_table(
         sleep,
         (
@@ -798,9 +897,24 @@ def run_dashboard(key_file: Path | None, timeout: float, refresh_token: bool) ->
             ("light", "Light sleep", "e"),
             ("rem", "REM", "e"),
             ("awake", "Awake", "e"),
-            ("resting_hr", "Resting heart rate (bpm)", "e"),
+            ("resting_hr", "Resting HR (bpm)", "e"),
         ),
         row=2,
+    )
+    sleep_view = TableView(
+        sleep_table,
+        sleep_status,
+        {
+            "total": "duration",
+            "deep": "duration",
+            "light": "duration",
+            "rem": "duration",
+            "awake": "duration",
+            "resting_hr": "number",
+        },
+        samples={"date": "8888-88-88", "start": "8888-88-88 88:88", "end": "8888-88-88 88:88"},
+        fit_to_data=("date", "start", "end"),
+        missing=UNAVAILABLE,
     )
 
     mileage = ttk.Frame(tabs, padding=8)
@@ -825,4 +939,6 @@ def run_dashboard(key_file: Path | None, timeout: float, refresh_token: bool) ->
     mileage_table.tag_configure(
         "period", font=period_font, background="#dceafa", foreground="#153555"
     )
+    _size_dashboard_window(root)
+    root.deiconify()
     root.mainloop()

@@ -1,5 +1,14 @@
 # Implementation log
 
+- 2026-12-11 19:10:42 — Enlarged the startup window by 30% and fitted the Activities and Sleep columns to their content in v0.13.7.
+- 2026-12-11 19:04:47 — Halved the dashboard's startup dimensions while preserving its proportions in v0.13.6.
+- 2026-12-11 18:57:50 — Opened the dashboard in a taller window sized to fit its tables and the display in v0.13.5.
+- 2026-12-11 18:36:07 — Updated today's steps independently of the rest of the dashboard refresh in v0.13.4.
+- 2026-12-11 18:29:16 — Added a Windows build script for the wheel and source archive.
+- 2026-12-11 18:22:26 — Removed column filters from Activities and Sleep in v0.13.3.
+- 2026-12-11 15:50:13 — Added dropdown values to the Activities and Sleep column filters in v0.13.2.
+- 2026-12-11 15:37:46 — Listed all of today's activities in the Summary tab in v0.13.1.
+- 2026-12-11 15:22:45 — Added column sorting and filters to Activities and Sleep in v0.13.0.
 - 2026-12-11 14:35:02 — Displayed unavailable Activities values as double dashes in v0.12.3.
 - 2026-12-11 14:32:25 — Removed the Type column from the Activities tab in v0.12.2.
 - 2026-12-11 14:30:21 — Restored bpm, Garmin's VO₂ max values, kcal, and km/h in v0.12.1.

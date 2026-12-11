@@ -5,6 +5,7 @@ import pytest
 from garmin_personal_api import HttpError
 
 from garmin_workouts.dashboard import (
+    TODAYS_ACTIVITIES,
     _activity_row,
     _fetch_mileage,
     _fetch_sleep_rows,
@@ -14,7 +15,7 @@ from garmin_workouts.dashboard import (
 )
 
 
-def test_dashboard_uses_latest_activity_with_vo2_and_latest_sleep():
+def test_dashboard_shows_all_todays_activities_with_latest_vo2_and_sleep():
     client = MagicMock()
     client.get_daily_steps.return_value = [
         {"calendarDate": "2026-11-20", "totalSteps": 5250},
@@ -47,7 +48,17 @@ def test_dashboard_uses_latest_activity_with_vo2_and_latest_sleep():
             "vO2MaxValue": float("nan"),
         },
         {
+            "activityId": 3,
+            "activityName": "Morning ride",
+            "startTimeLocal": "2026-11-21T07:15:30",
+            "distance": 6000,
+            "duration": 1200,
+            "calories": 100,
+            "parentId": 4,
+        },
+        {
             "activityId": 1,
+            "activityName": "Earlier run",
             "distance": 5000,
             "duration": 1550,
             "calories": 275,
@@ -56,7 +67,15 @@ def test_dashboard_uses_latest_activity_with_vo2_and_latest_sleep():
             "activityType": {"typeKey": "running"},
         },
     ]
-    client.get.side_effect = [recent_activities, [recent_activities[1]], [], [], []]
+    client.get.side_effect = [
+        recent_activities,
+        [recent_activities[-1]],
+        [],
+        [],
+        [],
+        recent_activities[:2],
+        [],
+    ]
     result = fetch_dashboard(client, datetime(2026, 11, 21, tzinfo=UTC))
     assert result["Today's steps"] == "0"
     assert result["Sleep"] == (
@@ -65,10 +84,12 @@ def test_dashboard_uses_latest_activity_with_vo2_and_latest_sleep():
         "Start: 2026-11-19 23:12 | End: 2026-11-20 07:21"
     )
     assert result["VO₂ max"] == "48 mL/(kg·min) | Good"
-    assert result["Latest activity"] == (
+    assert result[TODAYS_ACTIVITIES] == (
         "Walk | 2026-11-21 10:00:00\n"
         "Distance: 3.21 km | Duration: 0:35:05 | Avg. heart rate: 128.5 bpm | "
-        "Calories burned: 160 kcal"
+        "Calories burned: 160 kcal\n\n"
+        "Morning ride | 2026-11-21 07:15:30\n"
+        "Distance: 6.00 km | Duration: 0:20:00 | Calories burned: 100 kcal"
     )
     assert result["Weekly totals"].splitlines()[:2] == [
         "2026-11-16 to 2026-11-21",
@@ -77,7 +98,7 @@ def test_dashboard_uses_latest_activity_with_vo2_and_latest_sleep():
 
 
 @pytest.mark.parametrize("heart_rate", [None, 0])
-def test_latest_activity_omits_unavailable_heart_rate(heart_rate):
+def test_todays_activity_omits_unavailable_heart_rate(heart_rate):
     client = MagicMock()
     client.get_daily_steps.return_value = []
     client.get_daily_sleep_summaries.return_value = []
@@ -90,11 +111,11 @@ def test_latest_activity_omits_unavailable_heart_rate(heart_rate):
         "averageHR": heart_rate,
         "calories": 0,
     }
-    client.get.side_effect = [[activity], [], [], [], []]
+    client.get.side_effect = [[activity], [], [], [], [], [activity], []]
 
     result = fetch_dashboard(client, datetime(2026, 11, 21, tzinfo=UTC))
 
-    assert result["Latest activity"] == (
+    assert result[TODAYS_ACTIVITIES] == (
         "Strength session | 2026-11-21 12:15:30\n"
         "Distance: 0.00 km | Duration: Not available | Calories burned: 0 kcal"
     )
@@ -117,7 +138,7 @@ def test_dashboard_rates_vo2_max_at_each_threshold(value, rating):
     client = MagicMock()
     client.get_daily_steps.return_value = []
     client.get_daily_sleep_summaries.return_value = []
-    client.get.side_effect = [[{"activityId": 1, "vO2MaxValue": value}], [], [], []]
+    client.get.side_effect = [[{"activityId": 1, "vO2MaxValue": value}], [], [], [], []]
 
     result = fetch_dashboard(client, datetime(2026, 11, 21, tzinfo=UTC))
 
@@ -320,6 +341,7 @@ def test_dashboard_totals_running_cycling_and_strength_pages_for_the_current_loc
         [],
         [strength],
         [],
+        [],
     ]
 
     result = fetch_dashboard(client, datetime.fromisoformat("2026-01-01T00:15:00+01:00"))
@@ -330,7 +352,7 @@ def test_dashboard_totals_running_cycling_and_strength_pages_for_the_current_loc
         "Cycling: 32.00 km | Duration: 01:15 | Calories burned: 805 kcal",
         "Weight training: 0.00 km | Duration: 00:45 | Calories burned: 180 kcal",
     ]
-    weekly_requests = [call.kwargs["params"] for call in client.get.call_args_list[1:]]
+    weekly_requests = [call.kwargs["params"] for call in client.get.call_args_list[1:-1]]
     assert [params["start"] for params in weekly_requests] == [0, 1, 3, 0, 2, 3, 0, 1]
     for params in weekly_requests:
         assert params["startDate"] == "2025-12-29"
@@ -503,7 +525,7 @@ def test_activity_history_formats_metrics_and_missing_values_across_dates():
         "distance": 0,
         "duration": 0,
     }
-    activity_pages = iter([[ride], [ride, strength], [run], [], [ride]])
+    activity_pages = iter([[ride], [ride, strength], [run], [], [ride], [ride, run], []])
 
     def get_page(path, *, params):
         if "activityType" in params or "activitySubType" in params:
@@ -544,13 +566,14 @@ def test_activity_history_formats_metrics_and_missing_values_across_dates():
         if "activityType" not in call.kwargs["params"]
         and "activitySubType" not in call.kwargs["params"]
     ]
-    assert [params["start"] for params in requests] == [0, 1, 3, 4, 0]
+    assert [params["start"] for params in requests] == [0, 1, 3, 4, 0, 0, 2]
     for params in requests[:4]:
         assert params["startDate"] == "2025-12-29"
         assert params["endDate"] == "2026-01-01"
         assert "activityType" not in params
         assert params["excludeChildren"] == "false"
     assert "startDate" not in requests[4] and "endDate" not in requests[4]
+    assert all(params["startDate"] == params["endDate"] == "2026-01-01" for params in requests[5:])
 
 
 @pytest.mark.parametrize(
@@ -643,7 +666,9 @@ def test_activity_history_loads_all_activities_this_week_and_can_find_older_vo2_
         f"Activity {index}" for index in range(55)
     ]
     assert [row[0] for row in result.sleep_history] == ["2026-12-07"]
-    assert result.summary["Latest activity"].startswith("Activity 0 |")
+    assert [
+        card.split(" | ", 1)[0] for card in result.summary[TODAYS_ACTIVITIES].split("\n\n")
+    ] == [f"Activity {index}" for index in range(55)]
     assert result.summary["VO₂ max"] == "45 mL/(kg·min) | Good"
     requests = [
         call.kwargs["params"]
@@ -651,10 +676,10 @@ def test_activity_history_loads_all_activities_this_week_and_can_find_older_vo2_
         if "activityType" not in call.kwargs["params"]
         and "activitySubType" not in call.kwargs["params"]
     ]
-    assert [params["start"] for params in requests] == [0, 50, 55, 0, 50]
-    for params in requests[:3]:
+    assert [params["start"] for params in requests] == [0, 50, 55, 0, 50, 0, 50, 55]
+    for params in requests[:3] + requests[5:]:
         assert params["startDate"] == params["endDate"] == "2026-12-07"
-    for params in requests[3:]:
+    for params in requests[3:5]:
         assert "startDate" not in params and "endDate" not in params
 
 
@@ -687,7 +712,7 @@ def test_date_range_loads_all_pages_without_filtering_the_dashboard_summary():
     rows = [
         {"activityId": index + 1, "activityName": f"Older activity {index}"} for index in range(55)
     ]
-    activity_pages = iter([rows[:50], rows[50:], [], [newest]])
+    activity_pages = iter([rows[:50], rows[50:], [], [newest], [newest], []])
 
     def get_page(path, *, params):
         if "activityType" in params or "activitySubType" in params:
@@ -704,7 +729,7 @@ def test_date_range_loads_all_pages_without_filtering_the_dashboard_summary():
     assert [row[1] for row in snapshot.activities.rows] == [
         f"Older activity {index}" for index in range(55)
     ]
-    assert snapshot.summary["Latest activity"].startswith("Newest ride |")
+    assert snapshot.summary[TODAYS_ACTIVITIES].startswith("Newest ride |")
     assert snapshot.summary["VO₂ max"] == "45 mL/(kg·min) | Good"
     requests = [call.kwargs["params"] for call in client.get.call_args_list]
     assert [request["start"] for request in requests[:3]] == [0, 50, 55]
@@ -713,6 +738,10 @@ def test_date_range_loads_all_pages_without_filtering_the_dashboard_summary():
         assert request["endDate"] == "2026-01-31"
         assert "activityType" not in request
     assert "startDate" not in requests[3] and "endDate" not in requests[3]
+    assert [(params["startDate"], params["endDate"]) for params in requests[7:9]] == [
+        ("2026-12-11", "2026-12-11"),
+        ("2026-12-11", "2026-12-11"),
+    ]
 
 
 @pytest.mark.parametrize("distance", [None, -1, float("nan"), True, "5000"])
@@ -723,6 +752,7 @@ def test_dashboard_reports_unavailable_when_a_run_has_invalid_distance(distance)
     client.get.side_effect = [
         [],
         [{"activityId": 1, "distance": distance, "duration": 1200, "calories": 60}],
+        [],
         [],
         [],
         [],
@@ -746,9 +776,41 @@ def test_dashboard_handles_missing_values():
         for sport in ("Running", "Cycling", "Weight training")
     ]
     assert result["Sleep"] == "Not available"
-    assert all(
-        "Not available" in result[name] for name in ("VO₂ max", "Today's steps", "Latest activity")
-    )
+    assert all(result[name] == "Not available" for name in ("VO₂ max", "Today's steps"))
+    assert result[TODAYS_ACTIVITIES] == "No activities recorded today"
+
+
+def test_dashboard_reads_the_current_local_step_count_on_each_refresh():
+    client = MagicMock()
+    client.get_daily_sleep_summaries.return_value = []
+    client.get.return_value = []
+    client.get_daily_steps.side_effect = [
+        [{"calendarDate": "2026-12-11", "totalSteps": 0}],
+        [
+            {"calendarDate": "2026-12-10", "totalSteps": 8000},
+            {"calendarDate": "2026-12-11", "totalSteps": None},
+            {"calendarDate": "2026-12-11", "totalSteps": 125},
+        ],
+    ]
+    now = datetime.fromisoformat("2026-12-11T00:15:00+01:00")
+
+    assert fetch_dashboard(client, now)["Today's steps"] == "0"
+    assert fetch_dashboard(client, now)["Today's steps"] == "125"
+    assert [call.args for call in client.get_daily_steps.call_args_list] == [
+        (date(2026, 12, 11), date(2026, 12, 11)),
+    ] * 2
+
+
+def test_full_snapshot_reuses_the_step_count_fetched_at_the_start_of_an_update():
+    client = MagicMock()
+    client.get_daily_sleep_summaries.return_value = []
+    client.get_daily_heart_rate.return_value = None
+    client.get.return_value = []
+
+    snapshot = _fetch_snapshot(client, datetime(2026, 12, 11, tzinfo=UTC), steps="125")
+
+    assert snapshot.summary["Today's steps"] == "125"
+    client.get_daily_steps.assert_not_called()
 
 
 def test_dashboard_rejects_invalid_response():
