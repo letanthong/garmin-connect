@@ -30,6 +30,14 @@ Omit the date range and maximum to pull your entire history. Filter a sport with
 
 Run `.\.venv\Scripts\garmin-workouts.exe gui` and select **Refresh data**. The dashboard uses the same key discovery as the CLI and uses the computer's local date and timezone for steps. It keeps the last complete refresh in memory until the application closes; a failed refresh leaves the previous values visible. Sleep is searched over the last 31 days. VO₂ max is the most recent value attached to an activity, so finding it can require reading activity history.
 
+Weekly mileage shows running distance in kilometers and miles from Monday through today. It uses Garmin's running activity category, including subtypes and running legs of multisport activities. A week with no runs shows zero. If any run has missing or invalid distance, the total shows **Not available**.
+
+The **Activities** tab shows the 30 most recent activities, including multisport legs, with local start time, name, type, duration, distance, heart rate, and calories burned. **Avg./max HR (bpm)** shows the average followed by the maximum, for example `128/171`. The **Avg./max pace (min/km)** and **Avg./max speed (km/h)** columns show the average followed by the fastest value, for example `05:23/03:42` and `26.10/31.50`. Missing values are shown as `NA`.
+
+Choose a **Start date** and **End date** with the **Calendar** buttons or enter them as `YYYY-MM-DD`. Select **Load** to retrieve all activities in that range, including both dates. Clear both fields and select **Load** to return to the 30 most recent activities.
+
+The **Sleep** tab defaults to 15 days, including today. Choose a **Start date** and **End date** with the **Calendar** buttons or enter them as `YYYY-MM-DD`, then select **Load**. Clear both fields and click **Load** to return to the default view. The table shows local start and end times, total sleep duration, time spent in deep sleep, light sleep, REM, and awake, and daily resting heart rate in bpm.
+
 ## Outputs
 
 | Path | Content |
@@ -85,5 +93,13 @@ py -3 -m venv .venv
 ```
 
 For a fresh dependency resolution instead of the tested lock, install with `python -m pip install -e ".[dev]"` inside the virtual environment. VS Code workspace settings select `.venv` and provide tasks for tests and linting.
+
+To build a wheel and source distribution with the installed build tools, run:
+
+```powershell
+.\.venv\Scripts\python.exe -c "from setuptools import build_meta; build_meta.build_sdist('dist'); build_meta.build_wheel('dist')"
+```
+
+When using the installed wheel, run `garmin-workouts` from the directory where you want `.secrets` and `data` stored. Run it from this workspace to reuse its saved key and exports.
 
 API review and primary sources: [docs/api-review.md](docs/api-review.md). Offline tests cover pagination, exports, resume behavior, credentials and error handling. Live account access requires your key and has not been verified during initial setup.

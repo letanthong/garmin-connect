@@ -24,7 +24,8 @@ from urllib3.util.retry import Retry
 
 from .export import atomic_write, pull
 
-ROOT = Path(__file__).resolve().parents[2]
+SOURCE_ROOT = Path(__file__).resolve().parents[2]
+ROOT = SOURCE_ROOT if (SOURCE_ROOT / "src" / "garmin_workouts").is_dir() else Path.cwd()
 KEY_FILE = ROOT / ".secrets" / "api-key"
 TOKEN_FILE = ROOT / ".secrets" / "bearer-token.json"
 
