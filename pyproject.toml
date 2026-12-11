@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "garmin-workouts"
-version = "0.8.1"
+version = "0.12.3"
 description = "Download personal Garmin workout data using Garmin's official API client"
 readme = "README.md"
 requires-python = ">=3.12"

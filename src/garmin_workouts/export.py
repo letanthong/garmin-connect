@@ -27,7 +27,7 @@ CSV_FIELDS = (
     "elevationGain_m",
     "averageHR_bpm",
     "maxHR_bpm",
-    "avgPower_w",
+    "avgPower_W",
     "calories_kcal",
 )
 
@@ -48,6 +48,7 @@ def iter_activities(
     start_date: str | None = None,
     end_date: str | None = None,
     activity_type: str | None = None,
+    activity_subtype: str | None = None,
     page_size: int = 50,
     max_activities: int | None = None,
 ) -> Iterator[dict[str, Any]]:
@@ -68,6 +69,7 @@ def iter_activities(
             ("startDate", start_date),
             ("endDate", end_date),
             ("activityType", activity_type),
+            ("activitySubType", activity_subtype),
         ):
             if value is not None:
                 params[key] = value
@@ -120,7 +122,7 @@ def write_csv(path: Path, activities: list[dict[str, Any]]) -> None:
         "elevationGain_m": "elevationGain",
         "averageHR_bpm": "averageHR",
         "maxHR_bpm": "maxHR",
-        "avgPower_w": "avgPower",
+        "avgPower_W": "avgPower",
         "calories_kcal": "calories",
     }
     for item in activities:

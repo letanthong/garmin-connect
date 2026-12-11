@@ -1,3 +1,4 @@
+import csv
 import io
 import json
 import zipfile
@@ -69,12 +70,22 @@ def test_exports_preserve_json_and_escape_csv_formulas(tmp_path):
         activityType={"typeKey": "running"},
         distance=5000,
         duration=1500,
+        averageHR=120,
+        avgPower=180,
+        calories=250,
     )
     pull(client_with_pages([item], []), tmp_path)
     assert json.loads((tmp_path / "activities.json").read_text()) == [item]
-    csv = (tmp_path / "activities.csv").read_text(encoding="utf-8-sig")
-    assert "'=HYPERLINK(x)" in csv
-    assert "running,5000,1500" in csv
+    with (tmp_path / "activities.csv").open(encoding="utf-8-sig", newline="") as stream:
+        row = next(csv.DictReader(stream))
+    assert row["activityName"] == "'=HYPERLINK(x)"
+    assert row["activityType"] == "running"
+    assert row["distance_m"] == "5000"
+    assert row["duration_s"] == "1500"
+    assert row["averageHR_bpm"] == "120"
+    assert row["maxHR_bpm"] == ""
+    assert row["avgPower_W"] == "180"
+    assert row["calories_kcal"] == "250"
 
 
 def zip_bytes():
