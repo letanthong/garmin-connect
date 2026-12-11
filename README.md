@@ -30,13 +30,15 @@ Omit the date range and maximum to pull your entire history. Filter a sport with
 
 Run `.\.venv\Scripts\garmin-workouts.exe gui` and select **Refresh data**. The dashboard uses the same key discovery as the CLI and uses the computer's local date and timezone for steps. It keeps the last complete refresh in memory until the application closes; a failed refresh leaves the previous values visible. Sleep is searched over the last 31 days. VO₂ max is the most recent value attached to an activity, so finding it can require reading activity history.
 
-Weekly mileage shows running distance in kilometers and miles from Monday through today. It uses Garmin's running activity category, including subtypes and running legs of multisport activities. A week with no runs shows zero. If any run has missing or invalid distance, the total shows **Not available**.
+**Weekly totals** shows distance in kilometers and miles, duration in `HH:mm`, and calories burned in kcal from Monday through today. It includes all running types, indoor and outdoor cycling, and weight training.
 
-The **Activities** tab shows the 30 most recent activities, including multisport legs, with local start time, name, type, duration, distance, heart rate, and calories burned. **Avg./max HR (bpm)** shows the average followed by the maximum, for example `128/171`. The **Avg./max pace (min/km)** and **Avg./max speed (km/h)** columns show the average followed by the fastest value, for example `05:23/03:42` and `26.10/31.50`. Missing values are shown as `NA`.
+The **Activities** tab defaults to all activities from Monday through today, including multisport legs, with local start time, name, type, duration, distance, heart rate, and calories burned. **Avg./max HR (bpm)** shows the average followed by the maximum, for example `128/171`. The **Avg./max pace (min/km)** and **Avg./max speed (km/h)** columns show the average followed by the fastest value, for example `05:23/03:42` and `26.10/31.50`. Missing values are shown as `NA`.
 
-Choose a **Start date** and **End date** with the **Calendar** buttons or enter them as `YYYY-MM-DD`. Select **Load** to retrieve all activities in that range, including both dates. Clear both fields and select **Load** to return to the 30 most recent activities.
+Choose a **Start date** and **End date** with the **Calendar** buttons or enter them as `YYYY-MM-DD`. Select **Load** to retrieve all activities in that range, including both dates. Clear both fields and select **Load** to return to the current week.
 
-The **Sleep** tab defaults to 15 days, including today. Choose a **Start date** and **End date** with the **Calendar** buttons or enter them as `YYYY-MM-DD`, then select **Load**. Clear both fields and click **Load** to return to the default view. The table shows local start and end times, total sleep duration, time spent in deep sleep, light sleep, REM, and awake, and daily resting heart rate in bpm.
+The **Sleep** tab defaults to Monday through today. Choose a **Start date** and **End date** with the **Calendar** buttons or enter them as `YYYY-MM-DD`, then select **Load**. Clear both fields and click **Load** to return to the current week. The table shows local start and end times, total sleep duration, time spent in deep sleep, light sleep, REM, and awake, and daily resting heart rate in bpm.
+
+The **Mileage** tab shows activity count, duration, distance, and calories burned for running, cycling, and weight training. Choose dates with the **Calendar** buttons or enter them as `YYYY-MM-DD`, then select **Load** to total all activities on and between those dates. Clear both fields and select **Load** to show Monday through today.
 
 ## Outputs
 

@@ -1,5 +1,9 @@
 # Implementation log
 
+- 2026-12-11 13:25:05 — Made Activities and Sleep default to Monday through today in v0.10.2.
+- 2026-12-11 13:12:21 — Evenly distributed the columns in Activities, Sleep, and Mileage in v0.10.1.
+- 2026-12-11 13:06:40 — Added a date-filtered Mileage tab for running, cycling, and weight training totals in v0.10.0.
+- 2026-12-11 12:59:28 — Added weekly distance, duration, and calorie totals for running, cycling, and weight training in v0.9.0.
 - 2026-12-11 12:12:36 — Split average and maximum pace and speed into separate columns in v0.8.1.
 - 2026-12-11 12:05:50 — Added calendar pickers to the Activities and Sleep date filters in v0.8.0.
 - 2026-12-11 11:56:13 — Combined average and maximum pace or speed in one Activities column in v0.7.5.

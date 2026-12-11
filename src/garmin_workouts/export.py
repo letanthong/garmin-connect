@@ -48,6 +48,7 @@ def iter_activities(
     start_date: str | None = None,
     end_date: str | None = None,
     activity_type: str | None = None,
+    activity_subtype: str | None = None,
     page_size: int = 50,
     max_activities: int | None = None,
 ) -> Iterator[dict[str, Any]]:
@@ -68,6 +69,7 @@ def iter_activities(
             ("startDate", start_date),
             ("endDate", end_date),
             ("activityType", activity_type),
+            ("activitySubType", activity_subtype),
         ):
             if value is not None:
                 params[key] = value
