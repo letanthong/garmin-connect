@@ -39,13 +39,15 @@ Each row shows the recorded start and end times, total sleep, deep sleep, light 
 
 The sleep chart shows days on the horizontal axis, with local clock times on the left. Each bar spans the recorded sleep window, including overnight windows that cross midnight. It stacks the reported stage durations in illustrative order using the Summary colors. Stage bands scale to the clock window if their sum exceeds it, and unfilled space shows any remainder. Select a day to see total time asleep in `HH:mm` and the individual stage durations. Sleep records without usable start and end times show their totals without a clock-positioned bar. By default the chart shows the current calendar month, with data through today. A custom range uses both selected dates and displays at most its first 30 calendar days. The table displays the full range.
 
-The resting heart rate trend uses Garmin's daily resting readings and the right-hand axis in bpm. Points appear on dates with readings, even when there is no sleep record. The line breaks across missing readings. The selected day shows its resting heart rate alongside the sleep details.
+The heart rate chart below the sleep chart uses the same dates. It shows Garmin's daily resting and highest heart rates in bpm, including days without a sleep record. Each line breaks across missing readings. Select a day to see both recorded values.
+
+Red dashed lines mark 23:00 and 07:00 on the local clock-time axis.
 
 ## Mileage
 
 The **Mileage** tab shows Weekly (Monday through today), Monthly (the first of the month through today), Year to date (January 1 through today), and Annual (the previous complete calendar year). Each section shows one row each for running, cycling, and weight training, with activity count, total duration in `HH:mm`, distance in km, and calories burned in kcal.
 
-The Mileage tab has separate charts for running, cycling, and weight training. The right axis shows cumulative duration in `HH:mm` for all three sports. Running and cycling also show cumulative distance in km on the left axis. Each chart uses the corresponding weekly records from Monday through today. Cycling includes indoor and outdoor rides. Days without activities carry the previous totals forward. Each line stops at its last known total if its metric is missing. Custom date ranges leave the weekly charts in place.
+The Mileage tab has separate charts for running, cycling, and weight training. The right axis shows cumulative duration in `HH:mm` for all three sports. Running and cycling also show cumulative distance in km on the left axis. Each chart uses the corresponding weekly records from Monday through today. Cycling includes indoor and outdoor rides. Select a day by clicking the chart or using the arrow keys when it has focus. The chart highlights the day and shows the totals through that day. Days without activities carry the previous totals forward. Each line stops at its last known total if its metric is missing. Custom date ranges leave the weekly charts in place.
 
 The activity duration chart shows one stacked bar per calendar week on an `HH:mm` axis. Running is green, cycling is purple, swimming is blue, and weight training is orange. Each segment shows the total time spent in that sport during the week. Weeks without timed activities have an empty bar, and a week with an unavailable duration shows `--`. Select a week to see its dates, combined duration, and time for each sport.
 

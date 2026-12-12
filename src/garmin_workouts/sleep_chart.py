@@ -13,7 +13,13 @@ from .summary_indicators import SLEEP_STAGES
 
 _HOUR = 3600
 _DAY = 24 * _HOUR
-_RESTING_HR_COLOR = "#a83848"
+_SLEEP_BOUNDARIES = (-_HOUR, 7 * _HOUR)
+_SLEEP_BOUNDARY_COLOR = "#d02632"
+_PLOT_RIGHT_MARGIN = 12
+_HEART_RATE_SERIES = (
+    ("resting", "Resting", "#a83848"),
+    ("highest", "Highest", "#245aa4"),
+)
 
 
 @dataclass(frozen=True)
@@ -46,6 +52,12 @@ class SleepNight:
         return tuple(intervals)
 
 
+@dataclass(frozen=True)
+class DailyHeartRate:
+    resting: int | float | None
+    highest: int | float | None
+
+
 def _clock_time(seconds: float) -> str:
     hours, minutes = divmod(int(seconds % _DAY) // 60, 60)
     return f"{hours:02d}:{minutes:02d}"
@@ -56,6 +68,30 @@ def _duration(seconds: int | float | None) -> str:
         return "--"
     hours, minutes = divmod(int(seconds) // 60, 60)
     return f"{hours:02d}:{minutes:02d}"
+
+
+def _calendar_labels(
+    canvas: tk.Canvas,
+    label_font: font.Font,
+    dates: tuple[date, ...],
+    left: int,
+    spacing: float,
+    bottom: int,
+) -> None:
+    crosses_month = dates[0].month != dates[-1].month
+    widest_label = "12-31" if crosses_month else "31"
+    day_step = max(1, math.ceil((label_font.measure(widest_label) + 3) / spacing))
+    for index in range(0, len(dates), day_step):
+        day = dates[index]
+        label = f"{day:%m-%d}" if crosses_month else str(day.day)
+        canvas.create_text(
+            left + (index + 0.5) * spacing,
+            bottom + 2,
+            text=label,
+            anchor="n",
+            fill="#44546a",
+            tags="calendar_day",
+        )
 
 
 class MonthlySleepChart(ttk.Frame):
@@ -71,17 +107,6 @@ class MonthlySleepChart(ttk.Frame):
                 swatch.create_rectangle(0, 0, 9, 9, fill="#929cab", stipple="gray25", outline="")
             swatch.pack(side="left", padx=(0, 4))
             ttk.Label(heading, text=name).pack(side="left", padx=(0, 9))
-        legend_line = tk.Canvas(
-            heading,
-            width=16,
-            height=9,
-            background=ttk.Style(heading).lookup("TFrame", "background"),
-            highlightthickness=0,
-        )
-        legend_line.create_line(0, 4, 16, 4, fill=_RESTING_HR_COLOR, width=2)
-        legend_line.create_oval(5, 1, 11, 7, fill=_RESTING_HR_COLOR, outline="")
-        legend_line.pack(side="left", padx=(0, 4))
-        ttk.Label(heading, text="Resting HR").pack(side="left", padx=(0, 9))
         ttk.Label(heading, text="Stage order illustrative").pack(side="left")
 
         self._canvas = tk.Canvas(
@@ -96,25 +121,21 @@ class MonthlySleepChart(ttk.Frame):
         self._details.pack(anchor="w", pady=(3, 0))
         self._font = font.nametofont("TkDefaultFont", root=self)
         self._left = self._font.measure("00:00") + 16
-        self._right_margin = self._font.measure("000 bpm") + 16
         self._dates: tuple[date, ...] = ()
         self._nights: dict[date, SleepNight] = {}
-        self._resting_heart_rates: dict[date, int | float] = {}
         self._selected = 0
 
     def load(
         self,
         period: tuple[date, date],
         nights: dict[date, SleepNight],
-        resting_heart_rates: dict[date, int | float],
     ) -> None:
         start, end = period
         dates = tuple(start + timedelta(days=offset) for offset in range((end - start).days + 1))
-        latest = max(max(nights, default=start), max(resting_heart_rates, default=start))
+        latest = max(nights, default=start)
         selected = self._selected if dates == self._dates else (latest - start).days
         self._dates = dates
         self._nights = nights
-        self._resting_heart_rates = resting_heart_rates
         month_end = start.replace(day=monthrange(start.year, start.month)[1])
         if start.day == 1 and end == month_end:
             title = f"Sleep in {start:%B %Y}"
@@ -147,67 +168,15 @@ class MonthlySleepChart(ttk.Frame):
             text = (
                 f"{selected_date} | {times} · Asleep {_duration(night.total_seconds)} · {durations}"
             )
-        if (reading := self._resting_heart_rates.get(selected_date)) is not None:
-            text = f"{text} · Resting HR {reading:g} bpm"
         self._details.configure(text=text)
         self._draw()
 
     def _choose_night(self, event: tk.Event) -> None:
-        right = self._canvas.winfo_width() - self._right_margin
+        right = self._canvas.winfo_width() - _PLOT_RIGHT_MARGIN
         if self._dates and self._left <= event.x < right:
             spacing = (right - self._left) / len(self._dates)
             self._canvas.focus_set()
             self._select_day(int((event.x - self._left) / spacing))
-
-    def _draw_heart_rate(
-        self, left: int, right: int, top: int, bottom: int, spacing: float, tick_capacity: int
-    ) -> None:
-        if not self._resting_heart_rates:
-            return
-        values = self._resting_heart_rates.values()
-        low = max(0, math.floor((min(values) - 1) / 5) * 5)
-        high = math.ceil((max(values) + 1) / 5) * 5
-        step = 5 * max(1, math.ceil((high - low) / (5 * min(4, tick_capacity))))
-        high = low + math.ceil((high - low) / step) * step
-
-        def y_at(bpm: int | float) -> float:
-            return bottom - (bpm - low) * (bottom - top) / (high - low)
-
-        canvas = self._canvas
-        canvas.create_line(right, top, right, bottom, fill="#d9e3ef", tags="rhr_axis")
-        for tick in range(low, high + step, step):
-            y = y_at(tick)
-            canvas.create_line(right, y, right + 4, y, fill=_RESTING_HR_COLOR)
-            canvas.create_text(
-                right + 7,
-                y,
-                text=f"{tick} bpm",
-                anchor="w",
-                fill=_RESTING_HR_COLOR,
-                tags="rhr_tick",
-            )
-
-        previous = None
-        for index, day in enumerate(self._dates):
-            reading = self._resting_heart_rates.get(day)
-            if reading is None:
-                previous = None
-                continue
-            x, y = left + (index + 0.5) * spacing, y_at(reading)
-            if previous is not None:
-                canvas.create_line(
-                    *previous, x, y, fill=_RESTING_HR_COLOR, width=2, tags="rhr_line"
-                )
-            canvas.create_oval(
-                x - 3,
-                y - 3,
-                x + 3,
-                y + 3,
-                fill=_RESTING_HR_COLOR,
-                outline="#ffffff",
-                tags="rhr_point",
-            )
-            previous = (x, y)
 
     def _draw(self) -> None:
         canvas = self._canvas
@@ -219,7 +188,7 @@ class MonthlySleepChart(ttk.Frame):
             canvas.create_text(width / 2, height / 2, text="No data loaded", fill="#44546a")
             return
 
-        left, right = self._left, width - self._right_margin
+        left, right = self._left, width - _PLOT_RIGHT_MARGIN
         spacing = (right - left) / len(self._dates)
         line_height = self._font.metrics("linespace")
         show_totals = spacing >= self._font.measure("00:00") + 3 and height > 5 * line_height
@@ -236,6 +205,8 @@ class MonthlySleepChart(ttk.Frame):
         }
         first = min((window[0] for window in windows.values()), default=-4 * _HOUR)
         last = max((window[1] for window in windows.values()), default=8 * _HOUR)
+        first = min(first, _SLEEP_BOUNDARIES[0])
+        last = max(last, _SLEEP_BOUNDARIES[-1])
         tick_capacity = max(2, (bottom - top) // (line_height + 3))
         step = next(
             hours * _HOUR
@@ -249,6 +220,13 @@ class MonthlySleepChart(ttk.Frame):
         def y_at(seconds: float) -> float:
             return top + (seconds - start) * (bottom - top) / (end - start)
 
+        evening_y, morning_y = (y_at(boundary) for boundary in _SLEEP_BOUNDARIES)
+        evening_label_y, morning_label_y = evening_y, morning_y
+        if morning_y - evening_y < line_height:
+            centered = (evening_y + morning_y - line_height) / 2
+            evening_label_y = max(top, min(centered, bottom - line_height))
+            morning_label_y = evening_label_y + line_height
+
         selection_x = left + self._selected * spacing
         canvas.create_rectangle(
             selection_x, top, selection_x + spacing, height, fill="#e8f1fb", outline=""
@@ -256,20 +234,19 @@ class MonthlySleepChart(ttk.Frame):
         for tick in range(start, end + step, step):
             y = y_at(tick)
             canvas.create_line(left, y, right, y, fill="#b9c9dc" if tick == 0 else "#d9e3ef")
-            canvas.create_text(
-                left - 7, y, text=_clock_time(tick), anchor="e", fill="#44546a", tags="clock_tick"
-            )
+            if min(abs(y - evening_label_y), abs(y - morning_label_y)) >= line_height:
+                canvas.create_text(
+                    left - 7,
+                    y,
+                    text=_clock_time(tick),
+                    anchor="e",
+                    fill="#44546a",
+                    tags="clock_tick",
+                )
 
-        crosses_month = self._dates[0].month != self._dates[-1].month
-        widest_label = "12-31" if crosses_month else "31"
-        day_step = max(1, math.ceil((self._font.measure(widest_label) + 3) / spacing))
+        _calendar_labels(canvas, self._font, self._dates, left, spacing, bottom)
         for index, day in enumerate(self._dates):
             x = left + (index + 0.5) * spacing
-            if index % day_step == 0:
-                label = f"{day:%m-%d}" if crosses_month else str(day.day)
-                canvas.create_text(
-                    x, bottom + 2, text=label, anchor="n", fill="#44546a", tags="calendar_day"
-                )
             night = self._nights.get(day)
             if night is None:
                 continue
@@ -313,4 +290,210 @@ class MonthlySleepChart(ttk.Frame):
                     )
             canvas.create_rectangle(x0, y_at(bed), x1, y_at(wake), outline="#8293a8")
 
-        self._draw_heart_rate(left, right, top, bottom, spacing, tick_capacity)
+        for boundary, y, label_y in zip(
+            _SLEEP_BOUNDARIES,
+            (evening_y, morning_y),
+            (evening_label_y, morning_label_y),
+            strict=True,
+        ):
+            canvas.create_line(
+                left, y, right, y, fill=_SLEEP_BOUNDARY_COLOR, dash=(5, 3), tags="sleep_boundary"
+            )
+            canvas.create_text(
+                left - 7,
+                label_y,
+                text=_clock_time(boundary),
+                anchor="e",
+                fill=_SLEEP_BOUNDARY_COLOR,
+                tags="sleep_boundary_label",
+            )
+
+
+class HeartRateChart(ttk.Frame):
+    def __init__(self, parent: ttk.Frame) -> None:
+        super().__init__(parent)
+        heading = ttk.Frame(self)
+        heading.pack(fill="x", pady=(0, 4))
+        ttk.Label(heading, text="Heart rate (bpm)", font="TkHeadingFont").pack(
+            side="left", padx=(0, 12)
+        )
+        background = ttk.Style(self).lookup("TFrame", "background")
+        for _, name, color in _HEART_RATE_SERIES:
+            swatch = tk.Canvas(
+                heading, width=16, height=9, background=background, highlightthickness=0
+            )
+            swatch.create_line(0, 4, 16, 4, fill=color, width=2)
+            swatch.create_oval(5, 1, 11, 7, fill=color, outline="")
+            swatch.pack(side="left", padx=(0, 4))
+            ttk.Label(heading, text=name).pack(side="left", padx=(0, 9))
+        self._canvas = tk.Canvas(
+            self, width=1, height=1, background="#f7f9fc", highlightthickness=0, takefocus=True
+        )
+        self._canvas.pack(fill="both", expand=True)
+        self._canvas.bind("<Configure>", lambda _: self._draw())
+        self._canvas.bind("<Button-1>", self._choose_day)
+        self._canvas.bind("<Left>", lambda _: self._select_day(self._selected - 1))
+        self._canvas.bind("<Right>", lambda _: self._select_day(self._selected + 1))
+        self._details = ttk.Label(self)
+        self._details.pack(anchor="w", pady=(3, 0))
+        self._font = font.nametofont("TkDefaultFont", root=self)
+        self._left = self._font.measure("00:00") + 16
+        self._dates: tuple[date, ...] = ()
+        self._readings: dict[date, DailyHeartRate] = {}
+        self._selected = 0
+
+    def load(self, period: tuple[date, date], readings: dict[date, DailyHeartRate]) -> None:
+        start, end = period
+        dates = tuple(start + timedelta(days=offset) for offset in range((end - start).days + 1))
+        selected = (
+            self._selected if dates == self._dates else (max(readings, default=start) - start).days
+        )
+        self._dates = dates
+        self._readings = readings
+        self._select_day(selected)
+
+    def _select_day(self, index: int) -> None:
+        if not self._dates:
+            return
+        self._selected = min(max(0, index), len(self._dates) - 1)
+        day = self._dates[self._selected]
+        reading = self._readings.get(day)
+        details = [day.isoformat()]
+        for field, name, _ in _HEART_RATE_SERIES:
+            value = getattr(reading, field, None)
+            details.append(f"{name} {value:g} bpm" if value is not None else f"{name} --")
+        self._details.configure(text=" · ".join(details))
+        self._draw()
+
+    def _choose_day(self, event: tk.Event) -> None:
+        right = self._canvas.winfo_width() - _PLOT_RIGHT_MARGIN
+        if self._dates and self._left <= event.x < right:
+            spacing = (right - self._left) / len(self._dates)
+            self._canvas.focus_set()
+            self._select_day(int((event.x - self._left) / spacing))
+
+    def _draw(self) -> None:
+        canvas = self._canvas
+        canvas.delete("all")
+        width, height = canvas.winfo_width(), canvas.winfo_height()
+        line_height = self._font.metrics("linespace")
+        left, right = self._left, width - _PLOT_RIGHT_MARGIN
+        top, bottom = line_height // 2 + 2, height - line_height - 4
+        if right <= left or bottom <= top:
+            return
+        center = (left + right) / 2, (top + bottom) / 2
+        if not self._dates:
+            canvas.create_text(*center, text="No data loaded", fill="#44546a")
+            return
+
+        spacing = (right - left) / len(self._dates)
+        selection_x = left + self._selected * spacing
+        canvas.create_rectangle(
+            selection_x, top, selection_x + spacing, height, fill="#e8f1fb", outline=""
+        )
+        _calendar_labels(canvas, self._font, self._dates, left, spacing, bottom)
+        values = [
+            value
+            for reading in self._readings.values()
+            for value in (reading.resting, reading.highest)
+            if value is not None
+        ]
+        if not values:
+            canvas.create_text(*center, text="No heart rate readings", fill="#44546a")
+            return
+
+        low = max(0, math.floor((min(values) - 1) / 5) * 5)
+        high = math.ceil((max(values) + 1) / 5) * 5
+        tick_count = min(4, max(1, (bottom - top) // (line_height + 3)))
+        step = 5 * max(1, math.ceil((high - low) / (5 * tick_count)))
+        high = low + math.ceil((high - low) / step) * step
+
+        def y_at(bpm: int | float) -> float:
+            return bottom - (bpm - low) * (bottom - top) / (high - low)
+
+        for tick in range(low, high + step, step):
+            y = y_at(tick)
+            canvas.create_line(left, y, right, y, fill="#d9e3ef")
+            canvas.create_text(
+                left - 7, y, text=str(tick), anchor="e", fill="#44546a", tags="bpm_tick"
+            )
+
+        for field, _, color in _HEART_RATE_SERIES:
+            previous = None
+            for index, day in enumerate(self._dates):
+                reading = getattr(self._readings.get(day), field, None)
+                if reading is None:
+                    previous = None
+                    continue
+                x, y = left + (index + 0.5) * spacing, y_at(reading)
+                if previous is not None:
+                    canvas.create_line(
+                        *previous, x, y, fill=color, width=2, tags=("heart_rate_line", field)
+                    )
+                canvas.create_oval(
+                    x - 3,
+                    y - 3,
+                    x + 3,
+                    y + 3,
+                    fill=color,
+                    outline="#ffffff",
+                    tags=("heart_rate_point", field),
+                )
+                previous = (x, y)
+
+
+class SleepCharts(ttk.Frame):
+    """Keep both charts readable when the Sleep tab is short."""
+
+    def __init__(self, parent: ttk.Frame) -> None:
+        super().__init__(parent)
+        self.rowconfigure(0, weight=1)
+        self.columnconfigure(0, weight=1)
+        viewport = tk.Canvas(
+            self,
+            width=1,
+            height=1,
+            highlightthickness=0,
+            yscrollincrement=1,
+            background=ttk.Style(self).lookup("TFrame", "background"),
+        )
+        viewport.grid(row=0, column=0, sticky="nsew")
+        scrollbar = ttk.Scrollbar(self, orient="vertical", command=viewport.yview)
+        viewport.configure(yscrollcommand=scrollbar.set)
+        panel = ttk.Frame(viewport)
+        panel.columnconfigure(0, weight=1)
+        panel.rowconfigure(0, weight=3, minsize=148)
+        panel.rowconfigure(1, weight=1, minsize=100)
+        window = viewport.create_window(0, 0, window=panel, anchor="nw")
+        self._sleep = MonthlySleepChart(panel)
+        self._sleep.grid(row=0, column=0, sticky="nsew", pady=(0, 8))
+        self._heart_rate = HeartRateChart(panel)
+        self._heart_rate.grid(row=1, column=0, sticky="nsew")
+
+        def resize(event: tk.Event) -> None:
+            minimum = panel.winfo_reqheight()
+            height = max(minimum, event.height)
+            viewport.itemconfigure(window, width=event.width, height=height)
+            viewport.configure(scrollregion=(0, 0, event.width, height))
+            if height > event.height:
+                scrollbar.grid(row=0, column=1, sticky="ns")
+            else:
+                scrollbar.grid_remove()
+
+        def scroll(event: tk.Event) -> None:
+            if viewport.yview() != (0.0, 1.0):
+                direction = -1 if event.delta > 0 else 1
+                viewport.yview_scroll(direction * 16 * max(1, abs(event.delta) // 120), "units")
+
+        viewport.bind("<Configure>", resize)
+        for widget in (viewport, panel, self._sleep._canvas, self._heart_rate._canvas):
+            widget.bind("<MouseWheel>", scroll)
+
+    def load(
+        self,
+        period: tuple[date, date],
+        nights: dict[date, SleepNight],
+        heart_rates: dict[date, DailyHeartRate],
+    ) -> None:
+        self._sleep.load(period, nights)
+        self._heart_rate.load(period, heart_rates)

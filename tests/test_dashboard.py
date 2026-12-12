@@ -19,7 +19,7 @@ from garmin_workouts.dashboard import (
     fetch_dashboard,
 )
 from garmin_workouts.mileage_chart import WeeklyActivityTime
-from garmin_workouts.sleep_chart import SleepNight
+from garmin_workouts.sleep_chart import DailyHeartRate, SleepNight
 
 
 def test_dashboard_shows_all_todays_activities_with_latest_vo2_and_sleep():
@@ -244,7 +244,7 @@ def test_sleep_history_covers_current_local_week_and_reuses_the_summary_response
     ]
     assert result.sleep.chart_period == (date(2026, 3, 1), date(2026, 3, 31))
     assert set(result.sleep.nights) == {date(2026, 3, 1)}
-    assert result.sleep.resting_heart_rates == {date(2026, 3, 1): 54}
+    assert result.sleep.heart_rates == {date(2026, 3, 1): DailyHeartRate(54, None)}
     night = result.sleep.nights[date(2026, 3, 1)]
     assert night.clock_window == (-2941, 25542)
     assert night.total_seconds == 26159
@@ -305,25 +305,29 @@ def test_sleep_date_range_loads_more_than_thirty_one_days_with_both_boundaries()
         date(2026, 1, 1): 21600,
         date(2026, 1, 30): 27000,
     }
-    assert report.resting_heart_rates == {date(2026, 1, 30): 58}
+    assert report.heart_rates == {date(2026, 1, 30): DailyHeartRate(58, None)}
 
 
-def test_sleep_chart_gets_resting_heart_rate_for_the_month_and_reuses_it_in_the_table():
+def test_sleep_charts_get_daily_heart_rates_and_reuse_resting_heart_rate_in_the_table():
     client = MagicMock()
     client.get_daily_sleep_summaries.return_value = []
     today = date(2026, 12, 11)
     first = date(2026, 12, 1)
     client.get_daily_heart_rate.side_effect = {
         first: {"restingHeartRate": 62},
-        date(2026, 12, 2): {"restingHeartRate": 0, "minHeartRate": 48},
+        date(2026, 12, 2): {"restingHeartRate": 0, "minHeartRate": 48, "maxHeartRate": 154},
         date(2026, 12, 10): {"minHeartRate": 46},
-        today: {"restingHeartRate": 54},
+        today: {"restingHeartRate": 54, "maxHeartRate": 167},
     }.get
 
     report = _fetch_sleep_report(client, today, None)
 
     assert not report.nights
-    assert report.resting_heart_rates == {first: 62, today: 54}
+    assert report.heart_rates == {
+        first: DailyHeartRate(62, None),
+        date(2026, 12, 2): DailyHeartRate(None, 154),
+        today: DailyHeartRate(54, 167),
+    }
     assert report.rows[0][-1] == "54"
     assert report.rows[1][-1] == "--"
     assert len(report.rows) == 5
@@ -580,6 +584,7 @@ def test_weekly_charts_accumulate_all_three_sports_across_a_year_boundary():
     running = totals.weekly_series["Running"]
     cycling = totals.weekly_series["Cycling"]
     weights = totals.weekly_series["Weight training"]
+    assert running.week_start == cycling.week_start == weights.week_start == date(2025, 12, 29)
     assert running.distance_km == (5.7, 5.7, 5.7, 5.7, 10.7)
     assert running.duration_seconds == (3000, 3000, 3000, 3000, 5400)
     assert cycling.distance_km == (0, 10, 10, 25, 25)

@@ -31,7 +31,7 @@ from .mileage_chart import (
     WeeklyMileageChart,
     WeeklyMileageSeries,
 )
-from .sleep_chart import MonthlySleepChart, SleepNight
+from .sleep_chart import DailyHeartRate, SleepCharts, SleepNight
 from .summary_indicators import (
     ActivityDurationIndicator,
     Percentages,
@@ -109,7 +109,7 @@ class _SleepReport:
     rows: list[SleepRow]
     chart_period: tuple[date, date]
     nights: dict[date, SleepNight]
-    resting_heart_rates: dict[date, int | float]
+    heart_rates: dict[date, DailyHeartRate]
 
 
 @dataclass(frozen=True)
@@ -260,7 +260,7 @@ def _sleep_summary(sleep: dict[str, Any] | None) -> str:
     )
 
 
-def _resting_heart_rate(client: Any, day: date) -> int | float | None:
+def _daily_heart_rate(client: Any, day: date) -> DailyHeartRate | None:
     try:
         data = client.get_daily_heart_rate(day)
     except HttpError as exc:
@@ -271,21 +271,24 @@ def _resting_heart_rate(client: Any, day: date) -> int | float | None:
         return None
     if not isinstance(data, dict):
         raise ValueError("Unexpected daily heart rate data from Garmin")
-    return _measurement(data.get("restingHeartRate")) or None
+    resting = _measurement(data.get("restingHeartRate")) or None
+    highest = _measurement(data.get("maxHeartRate")) or None
+    return DailyHeartRate(resting, highest) if resting is not None or highest is not None else None
 
 
 def _sleep_history(
     by_date: dict[str, dict[str, Any]],
     start: date,
     end: date,
-    resting_heart_rates: dict[date, int | float],
+    heart_rates: dict[date, DailyHeartRate],
 ) -> list[SleepRow]:
     rows = []
     for offset in range((end - start).days + 1):
         day = end - timedelta(days=offset)
         date_text = day.isoformat()
         record = by_date.get(date_text, {})
-        resting = resting_heart_rates.get(day)
+        reading = heart_rates.get(day)
+        resting = reading.resting if reading else None
         values = (
             _sleep_timestamp(record, "Start"),
             _sleep_timestamp(record, "End"),
@@ -547,6 +550,7 @@ def _fetch_mileage(
                 if label == _WEIGHT_TRAINING
                 else _accumulated_mileage(period, sport_activities, "distance", divisor=1000),
                 duration_seconds=_accumulated_mileage(period, sport_activities, "duration"),
+                week_start=date.fromisoformat(start),
             )
         if track_weekly_series or track_activity_chart:
             chart_activities[label] = sport_activities
@@ -680,13 +684,13 @@ def _fetch_sleep_report(
     heart_rates = {}
     for offset in range((end - fetch_start).days + 1):
         day = end - timedelta(days=offset)
-        if (reading := _resting_heart_rate(client, day)) is not None:
+        if (reading := _daily_heart_rate(client, day)) is not None:
             heart_rates[day] = reading
     return _SleepReport(
         rows=_sleep_history(by_date, start, end, heart_rates),
         chart_period=(chart_start, chart_end),
         nights=nights,
-        resting_heart_rates={
+        heart_rates={
             day: reading
             for day, reading in heart_rates.items()
             if chart_start <= day <= observed_end
@@ -1066,7 +1070,7 @@ def run_dashboard(key_file: Path | None, timeout: float, refresh_token: bool) ->
 
     def show_sleep(report: _SleepReport) -> None:
         sleep_view.load(report.rows, (report.rows[-1][0], report.rows[0][0]))
-        sleep_chart.load(report.chart_period, report.nights, report.resting_heart_rates)
+        sleep_charts.load(report.chart_period, report.nights, report.heart_rates)
 
     def show_mileage(report: _MileageReport, *, reveal_custom: bool = False) -> None:
         nonlocal mileage_report
@@ -1203,9 +1207,9 @@ def run_dashboard(key_file: Path | None, timeout: float, refresh_token: bool) ->
     sleep_controls = _date_controls(
         sleep, lambda selection: begin_load("sleep", selection), message.set
     )
-    sleep_chart = MonthlySleepChart(sleep)
-    sleep_chart.grid(row=1, column=0, columnspan=2, sticky="nsew", pady=(2, 8))
-    sleep.rowconfigure(1, weight=1, minsize=112)
+    sleep_charts = SleepCharts(sleep)
+    sleep_charts.grid(row=1, column=0, columnspan=2, sticky="nsew", pady=(2, 8))
+    sleep.rowconfigure(1, weight=3, minsize=120)
     sleep_status = ttk.Label(sleep)
     sleep_status.grid(row=2, column=0, sticky="w", pady=(0, 6))
     sleep_table = _tab_table(
@@ -1223,7 +1227,7 @@ def run_dashboard(key_file: Path | None, timeout: float, refresh_token: bool) ->
         ),
         row=3,
     )
-    sleep_table.configure(height=6)
+    sleep_table.configure(height=4)
     sleep_view = TableView(
         sleep_table,
         sleep_status,
