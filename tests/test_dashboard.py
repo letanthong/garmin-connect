@@ -6,13 +6,20 @@ from garmin_personal_api import HttpError
 
 from garmin_workouts.dashboard import (
     TODAYS_ACTIVITIES,
+    WEEKLY_ACTIVITY_TIME,
+    _accumulated_mileage,
     _activity_row,
     _fetch_mileage,
-    _fetch_sleep_rows,
+    _fetch_mileage_report,
+    _fetch_sleep_report,
     _fetch_snapshot,
     _parse_date_range,
+    _sleep_percentages,
+    _weekly_activity_duration,
     fetch_dashboard,
 )
+from garmin_workouts.mileage_chart import WeeklyActivityTime
+from garmin_workouts.sleep_chart import SleepNight
 
 
 def test_dashboard_shows_all_todays_activities_with_latest_vo2_and_sleep():
@@ -132,6 +139,8 @@ def test_todays_activity_omits_unavailable_heart_rate(heart_rate):
         (48.3, "Excellent"),
         (53.99, "Excellent"),
         (54, "Superior"),
+        (100, "Superior"),
+        (105, "Superior"),
     ],
 )
 def test_dashboard_rates_vo2_max_at_each_threshold(value, rating):
@@ -205,8 +214,8 @@ def test_sleep_history_covers_current_local_week_and_reuses_the_summary_response
     result = _fetch_snapshot(client, datetime.fromisoformat("2026-03-01T07:15:00+09:00"))
 
     client.get_daily_sleep_summaries.assert_called_once_with(date(2026, 1, 30), date(2026, 3, 1))
-    assert len(result.sleep_history) == 7
-    assert result.sleep_history[0] == (
+    assert len(result.sleep.rows) == 7
+    assert result.sleep.rows[0] == (
         "2026-03-01",
         "2026-02-28 23:10",
         "2026-03-01 07:05",
@@ -217,22 +226,35 @@ def test_sleep_history_covers_current_local_week_and_reuses_the_summary_response
         "00:10",
         "54",
     )
-    assert result.sleep_history[1] == ("2026-02-28", *("Not available",) * 7, "61")
-    assert result.sleep_history[2] == ("2026-02-27", *("Not available",) * 8)
-    assert result.sleep_history[-1] == (
+    assert result.sleep.rows[1] == ("2026-02-28", *("--",) * 7, "61")
+    assert result.sleep.rows[2] == ("2026-02-27", *("--",) * 8)
+    assert result.sleep.rows[-1] == (
         "2026-02-23",
-        "Not available",
-        "Not available",
+        "--",
+        "--",
         "06:00",
-        "Not available",
-        "Not available",
-        "Not available",
+        "--",
+        "--",
+        "--",
         "00:00",
-        "Not available",
+        "--",
     )
     assert [call.args[0].isoformat() for call in client.get_daily_heart_rate.call_args_list] == [
-        row[0] for row in result.sleep_history
+        row[0] for row in result.sleep.rows
     ]
+    assert result.sleep.chart_period == (date(2026, 3, 1), date(2026, 3, 31))
+    assert set(result.sleep.nights) == {date(2026, 3, 1)}
+    assert result.sleep.resting_heart_rates == {date(2026, 3, 1): 54}
+    night = result.sleep.nights[date(2026, 3, 1)]
+    assert night.clock_window == (-2941, 25542)
+    assert night.total_seconds == 26159
+    assert night.stage_seconds == (3601, 18000, 4558, 659)
+    assert night.stage_intervals(*night.clock_window) == (
+        (-2941, 660),
+        (660, 18660),
+        (18660, 23218),
+        (23218, 23877),
+    )
     assert result.summary["Sleep"].startswith("Total time: 07:15")
 
 
@@ -248,20 +270,25 @@ def test_sleep_summary_can_show_a_record_from_before_the_history_tab():
     result = _fetch_snapshot(client, datetime(2026, 3, 1, tzinfo=UTC))
 
     assert result.summary["Sleep"].startswith("Total time: 06:30")
-    assert all(row[1:] == ("Not available",) * 8 for row in result.sleep_history)
+    assert all(row[1:] == ("--",) * 8 for row in result.sleep.rows)
+    assert not result.sleep.nights
 
 
 def test_sleep_date_range_loads_more_than_thirty_one_days_with_both_boundaries():
     client = MagicMock()
     client.get_daily_sleep_summaries.side_effect = [
-        [{"calendarDate": "2026-01-01", "sleepTimeSeconds": 21600}],
+        [
+            {"calendarDate": "2026-01-01", "sleepTimeSeconds": 21600},
+            {"calendarDate": "2026-01-30", "sleepTimeSeconds": 27000},
+            {"calendarDate": "2026-01-31", "sleepTimeSeconds": 25200},
+        ],
         [{"calendarDate": "2026-02-04", "sleepTimeSeconds": 28800}],
     ]
-    client.get_daily_heart_rate.side_effect = lambda day: (
-        {"restingHeartRate": 54} if day == date(2026, 2, 4) else None
-    )
+    readings = {date(2026, 1, 30): 58, date(2026, 1, 31): 63, date(2026, 2, 4): 54}
+    client.get_daily_heart_rate.side_effect = lambda day: {"restingHeartRate": readings.get(day)}
 
-    rows = _fetch_sleep_rows(client, date(2026, 12, 11), ("2026-01-01", "2026-02-04"))
+    report = _fetch_sleep_report(client, date(2026, 12, 11), ("2026-01-01", "2026-02-04"))
+    rows = report.rows
 
     assert [call.args for call in client.get_daily_sleep_summaries.call_args_list] == [
         (date(2026, 1, 1), date(2026, 1, 31)),
@@ -273,13 +300,81 @@ def test_sleep_date_range_loads_more_than_thirty_one_days_with_both_boundaries()
     assert [call.args[0].isoformat() for call in client.get_daily_heart_rate.call_args_list] == [
         row[0] for row in rows
     ]
+    assert report.chart_period == (date(2026, 1, 1), date(2026, 1, 30))
+    assert {day: night.total_seconds for day, night in report.nights.items()} == {
+        date(2026, 1, 1): 21600,
+        date(2026, 1, 30): 27000,
+    }
+    assert report.resting_heart_rates == {date(2026, 1, 30): 58}
+
+
+def test_sleep_chart_gets_resting_heart_rate_for_the_month_and_reuses_it_in_the_table():
+    client = MagicMock()
+    client.get_daily_sleep_summaries.return_value = []
+    today = date(2026, 12, 11)
+    first = date(2026, 12, 1)
+    client.get_daily_heart_rate.side_effect = {
+        first: {"restingHeartRate": 62},
+        date(2026, 12, 2): {"restingHeartRate": 0, "minHeartRate": 48},
+        date(2026, 12, 10): {"minHeartRate": 46},
+        today: {"restingHeartRate": 54},
+    }.get
+
+    report = _fetch_sleep_report(client, today, None)
+
+    assert not report.nights
+    assert report.resting_heart_rates == {first: 62, today: 54}
+    assert report.rows[0][-1] == "54"
+    assert report.rows[1][-1] == "--"
+    assert len(report.rows) == 5
+    assert [call.args[0].day for call in client.get_daily_heart_rate.call_args_list] == list(
+        range(11, 0, -1)
+    )
+
+
+def test_sleep_chart_uses_both_selected_dates_across_months():
+    client = MagicMock()
+    client.get_daily_heart_rate.return_value = None
+    client.get_daily_sleep_summaries.return_value = [
+        {"calendarDate": "2026-11-29", "sleepTimeSeconds": 21600},
+        {"calendarDate": "2026-11-30", "sleepTimeSeconds": 25200},
+        {"calendarDate": "2026-12-01", "sleepTimeSeconds": 27000},
+        {"calendarDate": "2026-12-02", "sleepTimeSeconds": 28800},
+    ]
+
+    report = _fetch_sleep_report(client, date(2026, 12, 11), ("2026-11-30", "2026-12-01"))
+
+    start, end = date(2026, 11, 30), date(2026, 12, 1)
+    assert report.chart_period == (start, end)
+    assert set(report.nights) == {start, end}
+    client.get_daily_sleep_summaries.assert_called_once_with(start, end)
+
+
+def test_sleep_stage_stack_respects_local_clock_window_across_clock_changes():
+    night = SleepNight(
+        datetime(2026, 10, 24, 23),
+        datetime(2026, 10, 25, 7),
+        30600,
+        (7200, 14400, 9000, 1800),
+    )
+    assert night.clock_window == (-3600, 25200)
+    intervals = night.stage_intervals(*night.clock_window)
+    assert intervals[-1][1] == pytest.approx(25200)
+    assert intervals[0][1] - intervals[0][0] == pytest.approx(6400)
 
 
 def test_refresh_keeps_the_sleep_date_filter_separate_from_the_latest_sleep_summary():
     client = MagicMock()
     client.get_daily_steps.return_value = []
     client.get_daily_sleep_summaries.return_value = [
-        {"calendarDate": "2026-12-11", "sleepTimeSeconds": 28800},
+        {
+            "calendarDate": "2026-12-11",
+            "sleepTimeSeconds": 28800,
+            "deepSleepSeconds": 6400,
+            "lightSleepSeconds": 16000,
+            "remSleepSeconds": 6400,
+            "awakeSleepSeconds": 3200,
+        },
         {"calendarDate": "2026-12-01", "sleepTimeSeconds": 21600},
     ]
     client.get_daily_heart_rate.return_value = None
@@ -291,9 +386,33 @@ def test_refresh_keeps_the_sleep_date_filter_separate_from_the_latest_sleep_summ
 
     client.get_daily_sleep_summaries.assert_called_once_with(date(2026, 11, 11), date(2026, 12, 11))
     assert snapshot.summary["Sleep"].startswith("Total time: 08:00")
-    assert len(snapshot.sleep_history) == 1
-    assert snapshot.sleep_history[0][0] == "2026-12-01"
-    assert snapshot.sleep_history[0][3] == "06:00"
+    assert snapshot.sleep_percentages == (20.0, 50.0, 20.0, 10.0)
+    assert snapshot.vo2_max is None
+    assert len(snapshot.sleep.rows) == 1
+    assert snapshot.sleep.rows[0][0] == "2026-12-01"
+    assert snapshot.sleep.rows[0][3] == "06:00"
+    assert snapshot.sleep.chart_period == (date(2026, 12, 1), date(2026, 12, 1))
+    assert set(snapshot.sleep.nights) == {date(2026, 12, 1)}
+
+
+@pytest.mark.parametrize(
+    ("stages", "expected"),
+    [
+        ((1801, 3599, 1800, 0), (1801 / 72, 3599 / 72, 25.0, 0.0)),
+        ((1800, 3600, 1800, 800), (22.5, 45.0, 22.5, 10.0)),
+        ((1800, 3600, 1800, None), None),
+        ((0, 0, 0, 0), None),
+    ],
+)
+def test_sleep_percentages_use_unrounded_stage_durations_including_awake(stages, expected):
+    fields = ("deepSleepSeconds", "lightSleepSeconds", "remSleepSeconds", "awakeSleepSeconds")
+    record = dict(zip(fields, stages, strict=True))
+    result = _sleep_percentages({"sleepTimeSeconds": 7200, **record})
+
+    if expected is None:
+        assert result is None
+    else:
+        assert result == pytest.approx(expected)
 
 
 def test_dashboard_totals_running_cycling_and_strength_pages_for_the_current_local_week():
@@ -408,6 +527,104 @@ def test_mileage_counts_and_totals_all_matching_activities_in_the_selected_range
     ]
 
 
+def test_weekly_charts_accumulate_all_three_sports_across_a_year_boundary():
+    client = MagicMock()
+    friday = {
+        "activityId": 4,
+        "startTimeLocal": "2026-01-02T00:05:00+01:00",
+        "distance": 5000,
+        "duration": 2400,
+    }
+    trail = {
+        "activityId": 3,
+        "startTimeLocal": "2025-12-29 17:00:00",
+        "distance": 2200,
+        "duration": 1200,
+        "parentId": 5,
+    }
+    treadmill = {
+        "activityId": 2,
+        "startTimeLocal": "2025-12-29 06:00:00",
+        "distance": 3500,
+        "duration": 1800,
+    }
+    parent = {"activityId": 5, "startTimeLocal": "2025-12-29 17:00:00", "isParent": True}
+    outdoor = {
+        "activityId": 1,
+        "activityType": {"typeKey": "road_cycling"},
+        "startTimeLocal": "2025-12-30 06:00:00",
+        "distance": 10000,
+        "duration": 1800,
+    }
+    indoor = {
+        "activityId": 6,
+        "activityType": {"typeKey": "indoor_cycling"},
+        "startTimeLocal": "2026-01-01 06:00:00",
+        "distance": 15000,
+        "duration": 2400,
+    }
+    strength = {"activityId": 7, "startTimeLocal": "2026-01-01 14:00:00", "duration": 2700}
+    client.get.side_effect = [
+        [friday, trail],
+        [trail, treadmill, parent],
+        [],
+        [indoor],
+        [indoor, outdoor],
+        [],
+        [strength],
+        [],
+    ]
+
+    totals = _fetch_mileage(client, ("2025-12-29", "2026-01-02"), track_weekly_series=True)
+
+    running = totals.weekly_series["Running"]
+    cycling = totals.weekly_series["Cycling"]
+    weights = totals.weekly_series["Weight training"]
+    assert running.distance_km == (5.7, 5.7, 5.7, 5.7, 10.7)
+    assert running.duration_seconds == (3000, 3000, 3000, 3000, 5400)
+    assert cycling.distance_km == (0, 10, 10, 25, 25)
+    assert cycling.duration_seconds == (0, 1800, 1800, 4200, 4200)
+    assert weights.distance_km == ()
+    assert weights.duration_seconds == (0, 0, 0, 2700, 2700)
+    assert totals.rows[0][1] == "3"
+    assert totals.rows[0][3] == "10.70"
+    assert totals.rows[0][2] == "01:30"
+    assert totals.rows[1][1:4] == ("2", "01:10", "25.00")
+    assert totals.rows[2][1:3] == ("1", "00:45")
+
+
+@pytest.mark.parametrize(
+    ("activities", "expected"),
+    [
+        ([], (0.0, 0.0)),
+        (
+            [
+                {"startTimeLocal": "2026-12-07 10:00:00", "distance": 3000},
+                {"startTimeLocal": "2026-12-08 10:00:00"},
+            ],
+            (3.0, None),
+        ),
+        ([{"distance": 3000}], (None, None)),
+    ],
+)
+def test_weekly_running_distance_distinguishes_rest_days_from_missing_data(activities, expected):
+    assert (
+        _accumulated_mileage(("2026-12-07", "2026-12-08"), activities, "distance", divisor=1000)
+        == expected
+    )
+
+
+def test_missing_running_duration_does_not_make_distance_unavailable():
+    period = ("2026-12-07", "2026-12-09")
+    runs = [
+        {"startTimeLocal": "2026-12-07 10:00:00", "distance": 3000, "duration": 1200},
+        {"startTimeLocal": "2026-12-08 10:00:00", "distance": 4000},
+    ]
+
+    assert _accumulated_mileage(period, runs, "distance", divisor=1000) == (3, 7, 7)
+    assert _accumulated_mileage(period, runs, "duration") == (1200, None, None)
+
+
 @pytest.mark.parametrize(
     "custom_ranges",
     [
@@ -443,7 +660,13 @@ def test_dashboard_refreshes_default_and_custom_mileage_periods_in_load_order(cu
         if params.get("activityType") != "running" or params["start"]:
             return []
         return [
-            {"activityId": index, "distance": distance, "duration": 3600, "calories": 310}
+            {
+                "activityId": index,
+                "startTimeLocal": f"{day} 08:00:00",
+                "distance": distance,
+                "duration": 3600,
+                "calories": 310,
+            }
             for index, (day, distance) in enumerate(runs_by_date.items(), start=1)
             if params["startDate"] <= day <= params["endDate"]
         ]
@@ -455,6 +678,21 @@ def test_dashboard_refreshes_default_and_custom_mileage_periods_in_load_order(cu
     )
 
     assert snapshot.summary["Weekly totals"].splitlines()[1].startswith("Running: 5.00 km")
+    running = snapshot.mileage.weekly_series["Running"]
+    cycling = snapshot.mileage.weekly_series["Cycling"]
+    assert running.distance_km == (0, 0, 0, 0, 5)
+    assert running.duration_seconds == (0, 0, 0, 0, 3600)
+    assert cycling.distance_km == cycling.duration_seconds == (0, 0, 0, 0, 0)
+    assert snapshot.mileage.weekly_series["Weight training"].duration_seconds == (0, 0, 0, 0, 0)
+    chart_period = custom_ranges[-1] if custom_ranges else ("2025-12-15", "2026-12-11")
+    activity_weeks = snapshot.mileage.activity_weeks
+    assert (activity_weeks[0].start.isoformat(), activity_weeks[-1].end.isoformat()) == chart_period
+    assert sum(week.total_seconds for week in activity_weeks) == (3600 if custom_ranges else 14400)
+    if not custom_ranges:
+        assert len(activity_weeks) == 52
+        assert activity_weeks[-1] == WeeklyActivityTime(
+            date(2026, 12, 7), date(2026, 12, 11), (3600, 0, 0, 0)
+        )
     assert [(label, totals.period) for label, totals in snapshot.mileage.defaults] == [
         ("Weekly", week),
         ("Monthly", month),
@@ -482,8 +720,132 @@ def test_dashboard_refreshes_default_and_custom_mileage_periods_in_load_order(cu
         for params in queries
         if params.get("activityType") == "running" and params["start"] == 0
     ]
-    expected_periods = list(dict.fromkeys((week, month, year_to_date, annual, *custom_ranges)))
+    expected_periods = list(
+        dict.fromkeys((week, month, year_to_date, annual, *custom_ranges, chart_period))
+    )
     assert first_pages == expected_periods
+
+
+def test_weekly_activity_time_uses_four_sports_and_marks_unavailable_weeks():
+    client = MagicMock()
+    selected = ("2026-01-31", "2026-02-20")
+    january = "2026-01-31 23:59:00"
+    first_run = {"activityId": 1, "startTimeLocal": january, "duration": 1200, "distance": 4000}
+    activities = {
+        "running": [
+            first_run,
+            {"activityId": 2, "startTimeLocal": "2026-02-02T00:01:00+01:00", "duration": 1800},
+            {"activityId": 3, "startTimeLocal": "2026-02-20 10:00:00", "duration": 900},
+        ],
+        "cycling": [
+            {"activityId": 4, "startTimeLocal": january, "duration": 2400},
+            {"activityId": 5, "startTimeLocal": "2026-02-02 09:00:00"},
+        ],
+        "swimming": [
+            {"activityId": 6, "startTimeLocal": january, "duration": 600, "parentId": 9},
+            {"activityId": 9, "startTimeLocal": january, "duration": 6000, "isParent": True},
+        ],
+        "strength_training": [
+            {"activityId": 7, "startTimeLocal": january, "duration": 600},
+            first_run,
+        ],
+    }
+
+    def get_page(path, *, params):
+        if params["start"] or (params["startDate"], params["endDate"]) != selected:
+            return []
+        return activities[params.get("activityType") or params["activitySubType"]]
+
+    client.get.side_effect = get_page
+    report = _fetch_mileage_report(client, date(2026, 4, 4), (selected,))
+
+    assert report.activity_weeks == (
+        WeeklyActivityTime(date(2026, 1, 31), date(2026, 2, 1), (1200, 2400, 600, 600)),
+        WeeklyActivityTime(date(2026, 2, 2), date(2026, 2, 8)),
+        WeeklyActivityTime(date(2026, 2, 9), date(2026, 2, 15), (0, 0, 0, 0)),
+        WeeklyActivityTime(date(2026, 2, 16), date(2026, 2, 20), (900, 0, 0, 0)),
+    )
+    assert [week.total_seconds for week in report.activity_weeks] == [4800, None, 0, 900]
+    queries = [call.kwargs["params"] for call in client.get.call_args_list]
+    assert [
+        (query["startDate"], query["endDate"])
+        for query in queries
+        if query.get("activityType") == "swimming" and query["start"] == 0
+    ] == [selected]
+
+
+def test_activity_chart_reuses_weekly_totals_when_the_same_week_is_selected():
+    client = MagicMock()
+
+    def get_page(path, *, params):
+        if params.get("activityType") == "running" and params["startDate"] == "2024-01-01":
+            if params["start"] == 0:
+                return [
+                    {
+                        "activityId": 1,
+                        "startTimeLocal": "2024-01-02 09:00:00",
+                        "distance": 1250,
+                        "duration": 300,
+                    }
+                ]
+        return []
+
+    client.get.side_effect = get_page
+    report = _fetch_mileage_report(client, date(2024, 1, 3), (("2024-01-01", "2024-01-03"),))
+
+    assert report.activity_weeks == (
+        WeeklyActivityTime(date(2024, 1, 1), date(2024, 1, 3), (300, 0, 0, 0)),
+    )
+    assert report.weekly_series["Running"].distance_km == (0, 1.25, 1.25)
+    queries = [call.kwargs["params"] for call in client.get.call_args_list]
+    assert (
+        sum(
+            query.get("activityType") == "running"
+            and query["startDate"] == "2024-01-01"
+            and query["start"] == 0
+            for query in queries
+        )
+        == 1
+    )
+
+
+def test_activity_chart_caps_long_selection_to_52_weeks_ending_on_selected_date():
+    client = MagicMock()
+    full_range = ("2025-01-01", "2026-04-04")
+    capped_range = ("2025-04-07", "2026-04-04")
+    runs = [
+        {"activityId": 1, "startTimeLocal": "2025-04-06 10:00:00", "duration": 500},
+        {"activityId": 2, "startTimeLocal": "2025-04-07 10:00:00", "duration": 1000},
+        {"activityId": 3, "startTimeLocal": "2026-04-04 10:00:00", "duration": 2000},
+    ]
+
+    def get_page(path, *, params):
+        if params.get("activityType") != "running" or params["start"]:
+            return []
+        return [
+            activity
+            for activity in runs
+            if params["startDate"] <= activity["startTimeLocal"][:10] <= params["endDate"]
+        ]
+
+    client.get.side_effect = get_page
+    report = _fetch_mileage_report(client, date(2026, 12, 11), (full_range,))
+
+    assert len(report.activity_weeks) == 52
+    assert report.activity_weeks[0] == WeeklyActivityTime(
+        date(2025, 4, 7), date(2025, 4, 13), (1000, 0, 0, 0)
+    )
+    assert report.activity_weeks[-1] == WeeklyActivityTime(
+        date(2026, 3, 30), date(2026, 4, 4), (2000, 0, 0, 0)
+    )
+    assert report.custom[0].period == full_range
+    assert report.custom[0].rows[0][1:3] == ("3", "00:58")
+    queries = [call.kwargs["params"] for call in client.get.call_args_list]
+    assert [
+        (query["startDate"], query["endDate"])
+        for query in queries
+        if query.get("activityType") == "swimming" and query["start"] == 0
+    ] == [capped_range]
 
 
 def test_activity_history_formats_metrics_and_missing_values_across_dates():
@@ -665,11 +1027,12 @@ def test_activity_history_loads_all_activities_this_week_and_can_find_older_vo2_
     assert [row[1] for row in result.activities.rows] == [
         f"Activity {index}" for index in range(55)
     ]
-    assert [row[0] for row in result.sleep_history] == ["2026-12-07"]
+    assert [row[0] for row in result.sleep.rows] == ["2026-12-07"]
     assert [
         card.split(" | ", 1)[0] for card in result.summary[TODAYS_ACTIVITIES].split("\n\n")
     ] == [f"Activity {index}" for index in range(55)]
     assert result.summary["VO₂ max"] == "45 mL/(kg·min) | Good"
+    assert result.vo2_max == 45
     requests = [
         call.kwargs["params"]
         for call in client.get.call_args_list
@@ -708,11 +1071,11 @@ def test_date_range_loads_all_pages_without_filtering_the_dashboard_summary():
     client.get_daily_steps.return_value = []
     client.get_daily_sleep_summaries.return_value = []
     client.get_daily_heart_rate.return_value = None
-    newest = {"activityId": 100, "activityName": "Newest ride", "vO2MaxValue": 45}
+    newest = {"activityId": 100, "activityName": "Newest ride", "vO2MaxValue": 45, "duration": 2700}
     rows = [
         {"activityId": index + 1, "activityName": f"Older activity {index}"} for index in range(55)
     ]
-    activity_pages = iter([rows[:50], rows[50:], [], [newest], [newest], []])
+    activity_pages = iter([rows[:50], rows[50:], [], [newest], [newest], [], [newest], []])
 
     def get_page(path, *, params):
         if "activityType" in params or "activitySubType" in params:
@@ -731,6 +1094,7 @@ def test_date_range_loads_all_pages_without_filtering_the_dashboard_summary():
     ]
     assert snapshot.summary[TODAYS_ACTIVITIES].startswith("Newest ride |")
     assert snapshot.summary["VO₂ max"] == "45 mL/(kg·min) | Good"
+    assert snapshot.summary[WEEKLY_ACTIVITY_TIME] == "00:45"
     requests = [call.kwargs["params"] for call in client.get.call_args_list]
     assert [request["start"] for request in requests[:3]] == [0, 50, 55]
     for request in requests[:3]:
@@ -742,6 +1106,49 @@ def test_date_range_loads_all_pages_without_filtering_the_dashboard_summary():
         ("2026-12-11", "2026-12-11"),
         ("2026-12-11", "2026-12-11"),
     ]
+    assert [(params["startDate"], params["endDate"]) for params in requests[9:11]] == [
+        ("2026-12-07", "2026-12-11"),
+        ("2026-12-07", "2026-12-11"),
+    ]
+
+
+def test_weekly_duration_chart_uses_parent_categories_and_counts_multisport_legs_once():
+    client = MagicMock()
+    swim = {"activityId": 3, "activityType": "open_water_swimming", "duration": 1800, "parentId": 7}
+    client.get.side_effect = [[swim], []]
+    activities = [
+        {"activityId": "1", "duration": 600},
+        {"activityId": 2, "duration": 1200},
+        swim,
+        {"activityId": 4, "activityType": "strength_training", "duration": 1500},
+        {"activityId": 5, "activityType": "walking", "duration": 900},
+        {"activityId": 7, "duration": 7200, "isParent": True},
+    ]
+
+    total, percentages = _weekly_activity_duration(
+        client, ("2026-12-07", "2026-12-11"), activities, {1: "Running", 2: "Cycling"}
+    )
+
+    assert total == 6000
+    assert percentages == pytest.approx((10, 20, 30, 40))
+    for call in client.get.call_args_list:
+        params = call.kwargs["params"]
+        assert (params["startDate"], params["endDate"], params["activityType"]) == (
+            "2026-12-07",
+            "2026-12-11",
+            "swimming",
+        )
+
+
+@pytest.mark.parametrize(("activities", "total"), [([], 0), ([{"activityId": 1}], None)])
+def test_weekly_duration_chart_handles_no_duration_total(activities, total):
+    client = MagicMock()
+
+    assert _weekly_activity_duration(client, ("2026-12-07", "2026-12-11"), activities, {}) == (
+        total,
+        None,
+    )
+    client.get.assert_not_called()
 
 
 @pytest.mark.parametrize("distance", [None, -1, float("nan"), True, "5000"])
