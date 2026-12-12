@@ -1,5 +1,25 @@
 # Implementation log
 
+- 2026-12-12 01:30:01 — Changed the weekly Mileage activity stacks to show durations in HH:mm in v0.17.1.
+- 2026-12-12 01:25:11 — Changed the Mileage activity duration chart to weekly bars with a rolling 52-week limit in v0.17.0.
+- 2026-12-12 01:13:28 — Displayed missing Sleep table values as -- in v0.16.5.
+- 2026-12-12 01:10:45 — Added the resting heart rate trend and right-hand bpm axis to the Sleep chart in v0.16.4.
+- 2026-12-12 01:06:16 — Removed the period average calculations and display from the Sleep chart in v0.16.3.
+- 2026-12-12 00:57:58 — Added period averages for total, deep, light, and REM sleep beneath the Sleep chart in v0.16.2.
+- 2026-12-12 00:52:29 — Updated the Sleep chart to follow the selected date range and show its first 30 days when longer in v0.16.1.
+- 2026-12-12 00:44:23 — Added the monthly Sleep chart with local clock times and stacked stage durations in v0.16.0.
+- 2026-12-12 00:34:40 — Changed the year-to-date Mileage chart to show monthly duration shares for running, cycling, swimming, and weight training in v0.15.2.
+- 2026-12-12 00:25:52 — Added the year-to-date monthly running distance chart to Mileage in v0.15.1.
+- 2026-12-12 00:18:15 — Reverted the User data sidebar and profile refresh, restoring v0.14.7.
+- 2026-12-12 00:11:24 — Added a User data box beside the tabs using Garmin profile settings in v0.15.0.
+- 2026-12-12 00:04:59 — Moved the weekly activity duration chart below Weekly totals in v0.14.7.
+- 2026-12-12 00:01:50 — Added the weekly activity duration total and stacked percentage bar to Summary in v0.14.6.
+- 2026-12-11 23:51:22 — Added a 0–100% sleep stage bar with striped awake time to Summary in v0.14.5.
+- 2026-12-11 23:43:34 — Added a 0–100 VO₂ max indicator with five color-coded rating bands in v0.14.4.
+- 2026-12-11 23:37:11 — Added a weekly weight training duration chart and enlarged the startup window by 30% in v0.14.3.
+- 2026-12-11 23:32:19 — Added a weekly cycling distance and duration chart alongside running in v0.14.2.
+- 2026-12-11 23:28:23 — Added cumulative running duration and a right-hand time axis to the Mileage chart in v0.14.1.
+- 2026-12-11 23:22:32 — Added a weekly cumulative running distance chart to Mileage in v0.14.0.
 - 2026-12-11 19:10:42 — Enlarged the startup window by 30% and fitted the Activities and Sleep columns to their content in v0.13.7.
 - 2026-12-11 19:04:47 — Halved the dashboard's startup dimensions while preserving its proportions in v0.13.6.
 - 2026-12-11 18:57:50 — Opened the dashboard in a taller window sized to fit its tables and the display in v0.13.5.
