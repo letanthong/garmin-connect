@@ -1,3 +1,5 @@
+"""Test command-line arguments, key discovery, and error handling."""
+
 from unittest.mock import MagicMock
 
 import pytest
@@ -8,9 +10,13 @@ from garmin_workouts import cli
 
 
 def test_invalid_date_range_is_rejected_before_authentication(monkeypatch):
-    monkeypatch.setattr(cli, "discover_key", lambda _: pytest.fail("Must validate first"))
+    monkeypatch.setattr(
+        cli, "discover_key", lambda _: pytest.fail("Must validate first")
+    )
     with pytest.raises(SystemExit) as error:
-        cli.main(["pull", "--start-date", "2026-11-07", "--end-date", "2026-01-01"])
+        cli.main(
+            ["pull", "--start-date", "2026-11-07", "--end-date", "2026-01-01"]
+        )
     assert error.value.code == 2
 
 
@@ -32,7 +38,9 @@ def test_invalid_options(options):
 
 
 def test_non_garmin_server_is_rejected(monkeypatch):
-    monkeypatch.setenv("GARMIN_PERSONAL_API_BASE_URL", "https://example.invalid")
+    monkeypatch.setenv(
+        "GARMIN_PERSONAL_API_BASE_URL", "https://example.invalid"
+    )
     with pytest.raises(SystemExit):
         cli.main(["check"])
 
@@ -49,7 +57,9 @@ def test_auth_stores_key_only_after_success(monkeypatch, tmp_path, capsys):
     assert "test-private-key" not in capsys.readouterr().out
 
 
-def test_http_error_does_not_print_response_body_or_save_key(monkeypatch, tmp_path, capsys):
+def test_http_error_does_not_print_response_body_or_save_key(
+    monkeypatch, tmp_path, capsys
+):
     key_path = tmp_path / "key"
     monkeypatch.setattr(cli, "KEY_FILE", key_path)
     monkeypatch.setattr(cli.getpass, "getpass", lambda _: "test-private-key")

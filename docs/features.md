@@ -15,7 +15,8 @@ Display a summary of the user's Garmin data in a desktop GUI.
 
 The following read-only values shall appear below the action area:
 
-- Latest available Garmin VO₂ max value in `mL/(kg·min)` and its rating, with a marker on a 0–100 bar. The rating bands use red for Poor, orange for Fair, green for Good, blue for Excellent, and purple for Superior.
+- Latest available Garmin VO₂ max value in `mL/(kg·min)` and its rating on a 0–100 bar. Five equal-width bands use red for Poor, orange for Fair, green for Good, blue for Excellent, and purple for Superior. The bar labels each rating threshold and positions the marker proportionally within its band.
+- A compact yearly VO₂ max line chart in the upper-right corner of Summary with the same five rating colors across the plot. The **Year** dropdown lists the current year first, followed by earlier years back to 2000. Changing the year reloads only the chart. **Update** keeps the selected year.
 - Today's step count.
 - Total sleep time, deep sleep, REM, light sleep, and awake time for the most recent available sleep record, with its local start and end timestamps.
 - A 0–100% sleep stage bar for that same record. Percentages use the sum of the four recorded stage durations. Deep sleep is blue, light sleep is green, REM is purple, and awake time is striped light gray. The bar shows percentages when all four stage durations are available and their sum is positive.
@@ -25,11 +26,25 @@ The following read-only values shall appear below the action area:
 
 The Summary tab scrolls to accommodate long activity lists. It shows "No activities recorded today" when the day has no activities and "Not available" for unavailable measurements.
 
+The VO₂ max chart plots the latest valid activity reading in each local calendar week. Week 0 covers the days before the first Monday. Week 52 includes any remaining days through December 31. The current year includes data through today. Dashed lines span weeks without readings. Click the chart or use the arrow keys to inspect a week.
+
 ## Activities
 
 The **Activities** tab defaults to all activities from Monday through today by local start time, newest first. Each date field has a **Calendar** button and accepts dates typed as `YYYY-MM-DD`. **Load** retrieves all records whose local start dates are in the selected range, including both dates, or uses the current week when both fields are blank. **Update** reuses the last successfully loaded custom range or uses the current week.
 
 Each row shows the local start time, name, duration, distance in km, heart rate, and calories burned in kcal. **HR (bpm)** shows the average followed by the maximum, for example `128/171`. **Pace (min/km)** shows average and fastest pace as minutes and seconds per kilometre for running, treadmill running, walking, and trail running. **Speed (km/h)** shows average and maximum speed for cycling and indoor cycling, and maximum speed for other activity types that do not show pace. Average values use Garmin's recorded average speed when available, with distance and duration as a fallback. The tab displays `--` for fully unavailable cells and for the missing half of a partial pair. It shows a message when there are no activities.
+
+### Activity details
+
+Select a row and click **Load details** to download its original activity archive in memory. The selection follows the activity ID through sorting, even when two rows look identical. Selecting another activity, reloading the table or clicking **Close details** hides the chart.
+
+The horizontal axis shows elapsed time from the recording start. The red left axis shows recorded heart rate in bpm for any activity. The blue right axis shows running pace in `mm:ss/km`, cycling speed in `km/h` or swimming pace in `mm:ss/100m`. Faster paces appear higher. Click or drag on the plot to inspect values. The left and right arrow keys move one second at a time.
+
+The dashboard reads FIT records and timestamped TCX or GPX trackpoints. It uses recorded speed or calculates it from changes in recorded distance and time. Pool swims can use pace per active length. Resting lengths and zero running or swimming speed leave gaps in pace. Missing readings show a dash. If there are no usable samples, the dashboard displays a message.
+
+When GPS data is available, a map beside the chart fits the full route. Green marks the start, red marks the finish, and a dark marker follows the selected time. Click the track to select a recorded point. Drag to pan, use the mouse wheel or **+** and **−** to zoom, and select **Fit** to reset the view. Choose **Heart rate**, **Pace**, or **Speed** from the route dropdown to color the track by an available metric. Blue represents lower heart rates or slower movement and red represents higher heart rates or faster movement. Gray indicates missing readings. Activities without GPS show the full-width chart and a **No GPS data** message.
+
+The **Streets** option loads only visible background tiles from [OpenStreetMap](https://www.openstreetmap.org/copyright). The provider can infer the approximate area from tile requests. The route and sensor readings stay local. The dashboard caches map images for at least seven days under `%LOCALAPPDATA%/garmin-workouts/osm` on Windows or `~/.cache/garmin-workouts/osm` elsewhere. The route remains usable if tiles fail to load or **Streets** is off.
 
 ## Sleep
 

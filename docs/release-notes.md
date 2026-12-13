@@ -1,5 +1,37 @@
 # Release notes
 
+## v0.21.1 - 2026-12-13 13:53
+
+- Fixed the Sleep tab so both charts appear on the first load without switching tabs.
+
+## v0.21.0 - 2026-12-13 13:43
+
+- Added an interactive GPS map beside the activity chart with route colors and a shared time cursor.
+
+## v0.20.1 - 2026-12-13 13:30
+
+- Applied PEP 8 across the Python source and tests and updated the repository’s style checks.
+
+## v0.20.0 - 2026-12-13 13:20
+
+- Added heart rate charts for selected activities with pace for running and swimming and speed for cycling.
+
+## v0.19.2 - 2026-12-13 12:24
+
+- Increased the yearly VO₂ max chart’s width and height by 30% in Summary.
+
+## v0.19.1 - 2026-12-13 11:56
+
+- Made the yearly VO₂ max chart smaller and moved it to the upper-right corner of Summary.
+
+## v0.19.0 - 2026-12-13 11:48
+
+- Added a weekly VO₂ max trend chart to Summary with a year selector and five colored rating bands.
+
+## v0.18.3 - 2026-12-13 11:38
+
+- Gave all five VO₂ max ratings equal space on the bar and aligned the marker and labels with the rating thresholds.
+
 ## v0.18.2 - 2026-12-12 13:16
 
 - Added day selection and cumulative readouts to the weekly Mileage charts.
