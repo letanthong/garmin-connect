@@ -4,12 +4,13 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "garmin-workouts"
-version = "0.18.2"
+version = "0.21.1"
 description = "Download personal Garmin workout data using Garmin's official API client"
 readme = "README.md"
 requires-python = ">=3.12"
 dependencies = [
     "garmin-connect-personal-api-python==1.0.0",
+    "garmin-fit-sdk==21.223.0",
     "requests>=2.31,<3",
     "urllib3>=2,<3",
 ]
@@ -28,7 +29,10 @@ testpaths = ["tests"]
 
 [tool.ruff]
 target-version = "py312"
-line-length = 100
+line-length = 79
 
 [tool.ruff.lint]
-select = ["E", "F", "I", "UP", "B"]
+select = ["E", "W", "N", "F", "I", "UP", "B"]
+
+[tool.ruff.lint.pycodestyle]
+max-doc-length = 72

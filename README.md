@@ -1,34 +1,74 @@
 # Garmin workout workspace
 
-Python 3.12+ workspace for downloading your own Garmin workout history. It uses Garmin's official Python client and the Personal API. A virtual environment is configured for this folder.
+View your Garmin Connect activities, sleep, mileage, and VO₂ max in a desktop dashboard. You can also export your workout history. The app uses Garmin's official Python client and Personal API.
 
-## Start here (PowerShell)
+## First-time setup on Windows
 
-1. If your key is already saved in `.secrets/api-key`, skip to step 3. Otherwise, sign in to [Garmin Connect's Personal API Key settings](https://connect.garmin.com/app/settings/personalApiToken), create a key, and copy it when Garmin displays it.
-2. In a terminal in this folder, enter the key at the hidden prompt:
+### 1. Get your Garmin Personal API key
 
-   ```powershell
-   .\.venv\Scripts\garmin-workouts.exe auth
-   .\.venv\Scripts\garmin-workouts.exe check
-   ```
+1. Sign in to Garmin Connect in a browser with the account you use to sync your device.
+2. Open [Personal API Key settings](https://connect.garmin.com/app/settings/personalApiToken) and select **Create Key**.
+3. Review and accept the terms, choose an expiration period, and select **Create**.
+4. **Copy the key before selecting Done.** Garmin displays it only once. Save it in a password manager so you can paste it when you connect the app.
 
-3. Download ten recent activity summaries as a first check. The command automatically reads the saved key; no key prompt or `--key-file` option is needed:
+You only need the Personal API key. The app exchanges it for a short-lived access token and renews the token automatically. See [Garmin's Personal API guide](https://developer.garmin.com/gc-developer-program/personal/personal-api/) for details.
 
-   ```powershell
-   .\.venv\Scripts\garmin-workouts.exe pull --max-activities 10
-   ```
+### 2. Install the app
 
-4. Download a date range, including details, workout definitions and original activity files:
+1. Install [Python for Windows](https://www.python.org/downloads/windows/) version 3.12 or newer with Tcl/Tk support.
+2. If you don't have the project yet, open the [repository](https://github.com/letanthong/garmin-connect), select **Code** → **Download ZIP**, and extract the ZIP.
+3. In File Explorer, open the folder containing `pyproject.toml`. Type `powershell` in the address bar and press **Enter**. Run all commands below from this folder.
 
-   ```powershell
-   .\.venv\Scripts\garmin-workouts.exe pull --start-date 2026-01-01 --end-date 2026-11-07 --details --workouts --files
-   ```
+Check that PowerShell finds Python 3.12 or newer.
 
-Omit the date range and maximum to pull your entire history. Filter a sport with `--activity-type running` (or `cycling`, `swimming`, etc.). Use `--help` or `pull --help` for options. Activation is optional; these commands work without changing PowerShell execution policy.
+```powershell
+py -3 --version
+```
+
+Create a local virtual environment and install the app and its dependencies. If Windows doesn't recognize `py`, check `python --version` and use `python` in place of `py -3`.
+
+```powershell
+py -3 -m venv .venv
+.\.venv\Scripts\python.exe -m pip install -e .
+```
+
+Include the final dot in the install command. It tells Python to install the project in this folder. The commands use the virtual environment directly, so you can leave PowerShell's execution policy unchanged.
+
+### 3. Connect your Garmin account
+
+For most accounts, no configuration file is needed. If you have a China-region account, set the [regional server](#credentials) first.
+
+Run the following command and wait for the hidden prompt.
+
+```powershell
+.\.venv\Scripts\garmin-workouts.exe auth
+```
+
+Paste only the key from step 1 and press **Enter**. No characters appear as you paste. The app verifies access and saves the key to `.secrets/api-key`. Keep the `.secrets` folder private because it contains the key and cached token in plain text.
+
+Confirm that the app can use the saved key.
+
+```powershell
+.\.venv\Scripts\garmin-workouts.exe check
+```
+
+You should see `Authentication and activity access verified.` If the key expires or you lose it, create a replacement in Garmin Connect and run `auth` again. See [Credentials](#credentials) for other configuration options.
+
+### 4. Open the dashboard and load your data
+
+```powershell
+.\.venv\Scripts\garmin-workouts.exe gui
+```
+
+Select **Update** and wait for **Update complete.** Open **Activities** to see this week's workouts. To find an older workout, choose a date range and select **Load**. If a recent workout is missing, sync your device with Garmin Connect and select **Update** again.
+
+**On later visits**, open PowerShell in the same folder, run the `gui` command above, and select **Update**. You can skip installation and authentication while your saved key is valid.
 
 ## Dashboard
 
-Run `.\.venv\Scripts\garmin-workouts.exe gui` and select **Update**. The dashboard uses the same key discovery as the CLI. It fetches steps for the computer's current local date first and shows them while the rest of the refresh runs. If a later request fails, the other values stay at their last successful refresh. Sleep is searched over the last 31 days. VO₂ max is the most recent value attached to an activity, so finding it can require reading activity history.
+The dashboard fetches steps for the computer's current local date first and shows them while the rest of the refresh runs. If a later request fails, the other values stay at their last successful refresh. Sleep is searched over the last 31 days. VO₂ max is the most recent value attached to an activity, so finding it can require reading activity history.
+
+In **Summary**, use **Year** to view weekly VO₂ max readings against the five rating bands. Click a week or use the arrow keys to see its latest reading. Dashed lines indicate gaps in the data.
 
 **Today's activities** lists all activities that started on the current local date, newest first. Each entry shows its start time, distance, duration, calories burned, and average heart rate when available. Scroll within **Summary** on days with several activities.
 
@@ -37,6 +77,12 @@ Run `.\.venv\Scripts\garmin-workouts.exe gui` and select **Update**. The dashboa
 The **Activities** tab defaults to all activities from Monday through today, including multisport legs, with local start time, name, duration, distance in km, heart rate, and calories burned in kcal. Heart rate, pace, and speed show the average first, followed by the maximum heart rate or fastest pace or speed. Pace uses minutes and seconds per kilometre (for example `05:23/03:42`), and speed uses km/h (for example `26.10/31.50`). Missing cells show `--`. Partially available pairs show the value that exists, for example `128/--`.
 
 Choose a **Start date** and **End date** with the **Calendar** buttons or enter them as `YYYY-MM-DD`. Select **Load** to retrieve all activities in that range, including both dates. Clear both fields and select **Load** to return to the current week.
+
+Select an activity and click **Load details** to chart its original recording below the table. Heart rate uses the red left axis. The blue right axis shows running pace (`mm:ss/km`), cycling speed (`km/h`), or swimming pace (`mm:ss/100m`). Click or drag on the chart to inspect a time, then use the arrow keys to move by one second. **Close details** restores the full table.
+
+For GPS activities, the route appears to the right of the chart. Click the route to select a time, drag to pan, and use the mouse wheel or **+** and **−** to zoom. **Fit** restores the full route. Use the **Route** dropdown to color the track by heart rate, pace, or speed when recorded.
+
+**Streets** starts on. The dashboard draws the route locally and requests background tiles from [OpenStreetMap](https://www.openstreetmap.org/copyright). Tile requests reveal the approximate area in view. Turn off **Streets** to stop further requests and show just the track. That choice lasts until you close the dashboard.
 
 The **Sleep** tab defaults to Monday through today. Choose a **Start date** and **End date** with the **Calendar** buttons or enter them as `YYYY-MM-DD`, then select **Load**. Clear both fields and click **Load** to return to the current week. The table shows local start and end times, total sleep duration, time spent in deep sleep, light sleep, REM, and awake, and daily resting heart rate in bpm. Missing values appear as `--`.
 
@@ -49,6 +95,22 @@ The **Mileage** tab shows activity count, duration, distance in km, and calories
 The Mileage tab has separate charts for running, cycling, and weight training, covering Monday through today. Running and cycling show cumulative distance in km on the left and duration in `HH:mm` on the right. Cycling combines indoor and outdoor rides. The weight training chart shows cumulative duration on the right axis. Click a day on any of these charts or use the arrow keys when the chart has focus to see the totals through that day.
 
 The **Weekly activity duration** chart stacks the time spent running, cycling, swimming, and weight training on an `HH:mm` axis. It defaults to 52 Monday–Sunday weeks, including the current week through today. Select dates and click **Load** to chart that range. For longer selections, the chart shows the latest 52 weeks through the selected end date. Select a bar to see its date range, total duration, and time for each sport.
+
+## Optional command-line exports
+
+The dashboard works without an export. To download your ten most recent activity summaries, run the following command from the project folder.
+
+```powershell
+.\.venv\Scripts\garmin-workouts.exe pull --max-activities 10
+```
+
+To include details, workout definitions, and original activity files, adjust the dates in this example.
+
+```powershell
+.\.venv\Scripts\garmin-workouts.exe pull --start-date 2026-01-01 --end-date 2026-11-07 --details --workouts --files
+```
+
+Omit the date range and maximum to pull your entire history. Filter a sport with `--activity-type running` (or `cycling`, `swimming`, etc.). Use `--help` or `pull --help` for options.
 
 ## Outputs
 
@@ -66,16 +128,34 @@ The CSV uses metres, seconds, beats per minute, watts, and kilocalories. The hea
 
 ## Credentials
 
-`auth` validates your key and saves it to `.secrets/api-key`. Alternatively, paste only your API key into the local `.secrets/api-key` file, save it, and run `.\.venv\Scripts\garmin-workouts.exe check`. No quotes, variable name, or `ApiKey` prefix are needed. Bearer tokens are cached in `.secrets/bearer-token.json`. These are plaintext local credential files; keep the folder private. `.secrets/`, `.env*`, downloaded `data/`, and `.venv/` are excluded from Git. Custom key/output locations need their own exclusions if you choose paths outside these folders. Do not paste your API key into chat.
+The app uses Garmin's global server by default. **For China-region accounts only**, run this command in each new PowerShell session before using `auth`, `check`, `gui`, or `pull`.
 
-Key discovery: explicit `--key-file PATH`, then `GARMIN_PERSONAL_API_KEY`, then this workspace's saved key, then the official client's default key file. Global options go before the command:
+```powershell
+$env:GARMIN_PERSONAL_API_BASE_URL = "https://personal.connectapi.garmin.cn"
+```
+
+The app looks for a key in the following order.
+
+1. A file specified with `--key-file PATH`.
+2. The `GARMIN_PERSONAL_API_KEY` environment variable.
+3. This project's `.secrets/api-key` file, created by `auth`.
+4. The official Garmin client's default key file.
+
+If you create the key file yourself, save just the key without quotes, a variable name, or an `ApiKey` prefix. The app caches the access token in `.secrets/bearer-token.json`. Keep both files private. Git ignores `.secrets/`, `.env*`, downloaded `data/`, and `.venv/`. Add your own exclusions if you store credentials or exports elsewhere in the repository.
+
+To check a different key file, put `--key-file` before `check`.
 
 ```powershell
 .\.venv\Scripts\garmin-workouts.exe --key-file C:\private\garmin-key check
+```
+
+If Garmin returns HTTP 401 while your key is still valid, request a fresh access token.
+
+```powershell
 .\.venv\Scripts\garmin-workouts.exe --refresh-token check
 ```
 
-The SDK renews tokens when expired or nearing expiry. For an early HTTP 401, use `--refresh-token`; replace an expired/revoked API key by running `auth` again. GET requests retry transient errors and rate limiting up to three times. All requests have a default 30-second timeout. The server defaults to Garmin's global endpoint; `GARMIN_PERSONAL_API_BASE_URL` also accepts the official `.cn` endpoint for a China-region account.
+For an expired or revoked key, create a new key and run `auth` again. GET requests retry transient errors and rate limiting up to three times. All requests have a default 30-second timeout.
 
 ## Python usage
 

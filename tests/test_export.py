@@ -1,3 +1,5 @@
+"""Test activity pagination, export formats, and download recovery."""
+
 import csv
 import io
 import json
@@ -24,7 +26,10 @@ def test_pagination_continues_after_short_page_and_deduplicates():
     assert [
         item["activityId"]
         for item in iter_activities(
-            client, page_size=50, start_date="2026-01-01", activity_type="running"
+            client,
+            page_size=50,
+            start_date="2026-01-01",
+            activity_type="running",
         )
     ] == [3, 2]
     calls = client.get.call_args_list
@@ -46,7 +51,9 @@ def test_repeated_page_fails_instead_of_looping():
         list(iter_activities(client))
 
 
-@pytest.mark.parametrize("value", [None, True, 1.5, "../../key", "-1", "0", "١"])
+@pytest.mark.parametrize(
+    "value", [None, True, 1.5, "../../key", "-1", "0", "١"]
+)
 def test_invalid_id_cannot_become_a_filename(value):
     with pytest.raises(ValueError, match="invalid activityId"):
         activity_id(value)
@@ -60,7 +67,9 @@ def test_malformed_search_response_fails():
 def test_empty_export_and_csv_units(tmp_path):
     assert pull(client_with_pages([]), tmp_path) == 0
     assert json.loads((tmp_path / "activities.json").read_text()) == []
-    assert "distance_m" in (tmp_path / "activities.csv").read_text(encoding="utf-8-sig")
+    assert "distance_m" in (tmp_path / "activities.csv").read_text(
+        encoding="utf-8-sig"
+    )
 
 
 def test_exports_preserve_json_and_escape_csv_formulas(tmp_path):
@@ -76,7 +85,9 @@ def test_exports_preserve_json_and_escape_csv_formulas(tmp_path):
     )
     pull(client_with_pages([item], []), tmp_path)
     assert json.loads((tmp_path / "activities.json").read_text()) == [item]
-    with (tmp_path / "activities.csv").open(encoding="utf-8-sig", newline="") as stream:
+    with (tmp_path / "activities.csv").open(
+        encoding="utf-8-sig", newline=""
+    ) as stream:
         row = next(csv.DictReader(stream))
     assert row["activityName"] == "'=HYPERLINK(x)"
     assert row["activityType"] == "running"
@@ -97,12 +108,22 @@ def zip_bytes():
 
 def test_optional_downloads_resume_and_force(tmp_path):
     client = client_with_pages([activity(1)], [])
-    client.get_activity.return_value = {"activityId": 1, "summaryDTO": {"distance": 123}}
+    client.get_activity.return_value = {
+        "activityId": 1,
+        "summaryDTO": {"distance": 123},
+    }
     client.get_activity_workouts.return_value = []
     client.download_activity.return_value = zip_bytes()
     for force in (False, False, True):
         client.get.side_effect = [[activity(1)], []]
-        pull(client, tmp_path, details=True, workouts=True, files=True, force=force)
+        pull(
+            client,
+            tmp_path,
+            details=True,
+            workouts=True,
+            files=True,
+            force=force,
+        )
     assert client.get_activity.call_count == 2
     assert client.get_activity_workouts.call_count == 2
     assert client.download_activity.call_count == 2
