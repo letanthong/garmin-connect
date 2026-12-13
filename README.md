@@ -64,6 +64,64 @@ Select **Update** and wait for **Update complete.** Open **Activities** to see t
 
 **On later visits**, open PowerShell in the same folder, run the `gui` command above, and select **Update**. You can skip installation and authentication while your saved key is valid.
 
+## First-time setup on macOS and Linux
+
+The steps match the Windows setup. Only the commands and paths differ: the virtual environment keeps its programs in `.venv/bin` instead of `.venv\Scripts`, and the programs have no `.exe` extension.
+
+### 1. Get your Garmin Personal API key
+
+Follow [step 1 of the Windows setup](#1-get-your-garmin-personal-api-key).
+
+### 2. Install Python with Tk support
+
+The dashboard needs Python 3.12 or newer with Tcl/Tk.
+
+- **macOS:** Use the installer from [python.org](https://www.python.org/downloads/macos/), which includes Tk. With [Homebrew](https://brew.sh), install Python and its matching Tk package, for example `brew install python@3.14 python-tk@3.14`.
+- **Debian or Ubuntu:** `sudo apt install python3 python3-venv python3-tk`
+- **Fedora:** `sudo dnf install python3 python3-tkinter`
+- **Arch Linux:** `sudo pacman -S python tk`
+
+Check the Python version and that Tk loads. If your system names Python differently, such as `python3.14`, use that name in place of `python3` here and in the next step.
+
+```bash
+python3 --version
+python3 -c "import tkinter; print(tkinter.TkVersion)"
+```
+
+### 3. Install the app
+
+Get the project with `git clone https://github.com/letanthong/garmin-connect.git` or download the ZIP from the [repository](https://github.com/letanthong/garmin-connect). Open a terminal in the folder containing `pyproject.toml` and run all commands below from this folder.
+
+```bash
+python3 -m venv .venv
+.venv/bin/python -m pip install -e .
+```
+
+### 4. Connect your Garmin account
+
+For a China-region account, first run `export GARMIN_PERSONAL_API_BASE_URL="https://personal.connectapi.garmin.cn"` in each new terminal session. Then save your key at the hidden prompt and verify access.
+
+```bash
+.venv/bin/garmin-workouts auth
+.venv/bin/garmin-workouts check
+```
+
+You should see `Authentication and activity access verified.`
+
+### 5. Open the dashboard and load your data
+
+```bash
+.venv/bin/garmin-workouts gui
+```
+
+Select **Update** and wait for **Update complete.** On later visits, open a terminal in the same folder and run the `gui` command again.
+
+The other commands in this README work the same way: replace `.\.venv\Scripts\garmin-workouts.exe` with `.venv/bin/garmin-workouts` and `.\.venv\Scripts\python.exe` with `.venv/bin/python`. `build.bat` is Windows-only. On macOS and Linux, build the wheel and source archive with the following command.
+
+```bash
+.venv/bin/python -c "from setuptools import build_meta; build_meta.build_sdist('dist'); build_meta.build_wheel('dist')"
+```
+
 ## Dashboard
 
 The dashboard fetches steps for the computer's current local date first and shows them while the rest of the refresh runs. If a later request fails, the other values stay at their last successful refresh. Sleep is searched over the last 31 days. VO₂ max is the most recent value attached to an activity, so finding it can require reading activity history.
