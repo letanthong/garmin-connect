@@ -1,5 +1,9 @@
 # Release notes
 
+## v0.21.2 - 2026-12-13 19:45
+
+- Added macOS and Linux setup instructions to the README.
+
 ## v0.21.1 - 2026-12-13 13:53
 
 - Fixed the Sleep tab so both charts appear on the first load without switching tabs.
