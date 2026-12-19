@@ -1,4 +1,4 @@
-"""Check the first layout of the Sleep tab in a real Tk notebook."""
+"""Check the Sleep charts and month selection in Tk."""
 
 import tkinter as tk
 from datetime import date, datetime
@@ -34,6 +34,48 @@ def root(tk_root):
         yield window
     finally:
         window.destroy()
+
+
+def test_sleep_month_shows_daily_bars_and_preserves_heart_rate(root):
+    charts = SleepCharts(root)
+    charts.pack(fill="both", expand=True)
+    root.geometry("620x520")
+    root.deiconify()
+    root.update()
+    heading = charts.heading
+    assert heading.selector.get() == "This month"
+    assert heading.selector.instate(["readonly"])
+    assert "January 2000" in heading.selector["values"]
+    day = date(2026, 3, 5)
+    heading.select_date_range(has_custom=True)
+    charts.load((day, day), {}, {day: DailyHeartRate(53, 117)})
+    assert heading.selected_window == "custom"
+
+    heading.selector.set("February 2024")
+    night = SleepNight(
+        datetime(2024, 2, 28, 23),
+        datetime(2024, 2, 29, 7),
+        28800,
+        (3600, 18000, 7200, 0),
+    )
+    charts.load_sleep(
+        (date(2024, 2, 1), date(2024, 2, 29)), {date(2024, 2, 29): night}
+    )
+    root.update()
+    assert heading.selected_window == date(2024, 2, 1)
+    assert heading.title["text"] == "Sleep in February 2024"
+    assert heading.selector.winfo_viewable()
+    assert heading.legend.winfo_width() >= heading.legend.winfo_reqwidth()
+    assert len(charts._sleep._dates) == 29
+    assert "2024-02-29" in charts._sleep._details["text"]
+    bars = charts._sleep._canvas
+    assert len(bars.find_withtag("calendar_day")) == 29
+    assert len(bars.find_withtag("stage")) == 3
+    assert charts._heart_rate._dates == (day,)
+    assert "53 bpm" in charts._heart_rate._details["text"]
+    heading.select_date_range(has_custom=False)
+    assert heading.selected_window == "default"
+    assert "Custom" not in heading.selector["values"]
 
 
 @pytest.mark.parametrize("load_while_hidden", [True, False])

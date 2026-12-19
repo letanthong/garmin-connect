@@ -88,13 +88,17 @@ The **Sleep** tab defaults to Monday through today. Choose a **Start date** and 
 
 The sleep chart shows each day on the horizontal axis and local clock time on the left. Each bar starts at the recorded bedtime and ends at the recorded wake time. The colors show Garmin's total durations for deep sleep, light sleep, REM, and awake time in illustrative order. The chart below it shows daily resting and highest heart rates on the same bpm scale. Select a day in either chart to see its recorded values. Both charts default to the current month. When you select dates and click **Load**, they show the selected range, up to 30 days including the start date. The table shows the full selected range.
 
+Use **Month** on the sleep chart to select a calendar month, such as **February 2024**. Choose **This month** or **Custom** to return to the current month or the last loaded date range. Changing the month leaves the heart rate chart and table on their existing dates. **Update** keeps the selected view.
+
 In **Activities** and **Sleep**, click any column heading to sort. Click it again to reverse the order. Each tab keeps its own sort order when you reload data.
 
 The **Mileage** tab shows activity count, duration, distance in km, and calories burned in kcal for running, cycling, and weight training. It shows the current week, current month, and current year through today, plus the previous complete calendar year. Choose dates with the **Calendar** buttons or enter them as `YYYY-MM-DD`, then select **Load** to append a custom section at the bottom of the list. **Update** refreshes every loaded range in place. Clear both fields and select **Load** to return to the default sections.
 
 The Mileage tab has separate charts for running, cycling, and weight training, covering Monday through today. Running and cycling show cumulative distance in km on the left and duration in `HH:mm` on the right. Cycling combines indoor and outdoor rides. The weight training chart shows cumulative duration on the right axis. Click a day on any of these charts or use the arrow keys when the chart has focus to see the totals through that day.
 
-The **Weekly activity duration** chart stacks the time spent running, cycling, swimming, and weight training on an `HH:mm` axis. It defaults to 52 Monday–Sunday weeks, including the current week through today. Select dates and click **Load** to chart that range. For longer selections, the chart shows the latest 52 weeks through the selected end date. Select a bar to see its date range, total duration, and time for each sport.
+The **Weekly activity duration** chart stacks the time spent running, cycling, swimming, and weight training on an `HH:mm` axis. Select a bar to see its date range, total duration, and time for each sport.
+
+Use **Year** to switch from **Last 52 weeks** to a calendar year. The current year runs through today. Select dates and click **Load** to chart a custom range. For ranges longer than 52 weeks, the chart shows the latest 52 weeks through the selected end date. Choose **Custom** to return to the last loaded range. **Update** keeps your chart selection.
 
 ## Optional command-line exports
 

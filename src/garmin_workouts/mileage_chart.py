@@ -9,6 +9,7 @@ from dataclasses import dataclass
 from datetime import date, timedelta
 from tkinter import font, ttk
 
+from .chart_heading import ChartHeading
 from .summary_indicators import ACTIVITY_COLORS
 
 type MileageSeries = tuple[float | None, ...]
@@ -329,22 +330,25 @@ class WeeklyActivityChart(ttk.Frame):
     def __init__(self, parent: ttk.Frame) -> None:
         """Create the stacked chart and weekly readout."""
         super().__init__(parent)
-        heading = ttk.Frame(self)
-        heading.pack(fill="x", pady=(0, 4))
-        ttk.Label(
-            heading,
-            text="Weekly activity duration (HH:mm)",
-            font="TkHeadingFont",
-        ).pack(side="left", padx=(0, 14))
+        self.heading = ChartHeading(
+            self,
+            "Weekly activity duration (HH:mm)",
+            "Last 52 weeks",
+            "Year",
+            {str(year): year for year in range(date.today().year, 1999, -1)},
+        )
+        self.heading.pack(fill="x", pady=(0, 4))
+        legend = self.heading.legend
         for sport, color in ACTIVITY_COLORS.items():
             tk.Canvas(
-                heading,
+                legend,
                 width=9,
                 height=9,
                 background=color,
                 highlightthickness=0,
             ).pack(side="left", padx=(0, 4))
-            ttk.Label(heading, text=sport).pack(side="left", padx=(0, 10))
+            ttk.Label(legend, text=sport).pack(side="left", padx=(0, 10))
+
         self._canvas = tk.Canvas(
             self,
             width=1,
@@ -371,6 +375,7 @@ class WeeklyActivityChart(ttk.Frame):
 
     def load(self, weeks: tuple[WeeklyActivityTime, ...]) -> None:
         """Keep the selected week when the date range is unchanged."""
+        self.heading.loaded_window = self.heading.selector.get()
         same_period = (
             weeks
             and self._weeks

@@ -9,6 +9,7 @@ from dataclasses import dataclass
 from datetime import date, datetime, time, timedelta
 from tkinter import font, ttk
 
+from .chart_heading import ChartHeading
 from .summary_indicators import SLEEP_STAGES
 
 _HOUR = 3600
@@ -106,21 +107,30 @@ def _calendar_labels(
         )
 
 
+def _past_months(today: date) -> dict[str, date]:
+    """List completed months newest first, back to January 2000."""
+    months = {}
+    start = today.replace(day=1)
+    while start > date(2000, 1, 1):
+        start = (start - timedelta(days=1)).replace(day=1)
+        months[start.strftime("%B %Y")] = start
+    return months
+
+
 class MonthlySleepChart(ttk.Frame):
     """Display sleep stages within each night's local clock window."""
 
     def __init__(self, parent: ttk.Frame) -> None:
         """Set up the stage legend and day selection controls."""
         super().__init__(parent)
-        heading = ttk.Frame(self)
-        heading.pack(fill="x", pady=(0, 4))
-        self._title = ttk.Label(
-            heading, text="Monthly sleep", font="TkHeadingFont"
+        self.heading = ChartHeading(
+            self, "Sleep", "This month", "Month", _past_months(date.today())
         )
-        self._title.pack(side="left", padx=(0, 12))
+        self.heading.pack(fill="x", pady=(0, 4))
+        legend = self.heading.legend
         for name, color, striped in SLEEP_STAGES:
             swatch = tk.Canvas(
-                heading,
+                legend,
                 width=9,
                 height=9,
                 background=color,
@@ -131,8 +141,8 @@ class MonthlySleepChart(ttk.Frame):
                     0, 0, 9, 9, fill="#929cab", stipple="gray25", outline=""
                 )
             swatch.pack(side="left", padx=(0, 4))
-            ttk.Label(heading, text=name).pack(side="left", padx=(0, 9))
-        ttk.Label(heading, text="Stage order illustrative").pack(side="left")
+            ttk.Label(legend, text=name).pack(side="left", padx=(0, 9))
+        ttk.Label(legend, text="Stage order illustrative").pack(side="left")
 
         self._canvas = tk.Canvas(
             self,
@@ -177,13 +187,14 @@ class MonthlySleepChart(ttk.Frame):
         self._dates = dates
         self._nights = nights
         month_end = start.replace(day=monthrange(start.year, start.month)[1])
+        self.heading.loaded_window = self.heading.selector.get()
         if start.day == 1 and end == month_end:
             title = f"Sleep in {start:%B %Y}"
         elif start == end:
             title = f"Sleep on {start}"
         else:
             title = f"Sleep from {start} to {end}"
-        self._title.configure(text=title)
+        self.heading.title.configure(text=title)
         self._select_day(selected)
 
     def _select_day(self, day: int) -> None:
@@ -404,9 +415,10 @@ class HeartRateChart(ttk.Frame):
         super().__init__(parent)
         heading = ttk.Frame(self)
         heading.pack(fill="x", pady=(0, 4))
-        ttk.Label(heading, text="Heart rate (bpm)", font="TkHeadingFont").pack(
-            side="left", padx=(0, 12)
+        self._title = ttk.Label(
+            heading, font="TkHeadingFont", text="Heart rate (bpm)"
         )
+        self._title.pack(side="left", padx=(0, 12))
         background = ttk.Style(self).lookup("TFrame", "background")
         for _, name, color in _HEART_RATE_SERIES:
             swatch = tk.Canvas(
@@ -461,6 +473,7 @@ class HeartRateChart(ttk.Frame):
         )
         self._dates = dates
         self._readings = readings
+        self._title.configure(text=f"Heart rate (bpm) · {start} to {end}")
         self._select_day(selected)
 
     def _select_day(self, index: int) -> None:
@@ -604,6 +617,7 @@ class SleepCharts(ttk.Frame):
         panel.rowconfigure(1, weight=1, minsize=100)
         window = viewport.create_window(0, 0, window=panel, anchor="nw")
         self._sleep = MonthlySleepChart(panel)
+        self.heading = self._sleep.heading
         self._sleep.grid(row=0, column=0, sticky="nsew", pady=(0, 8))
         self._heart_rate = HeartRateChart(panel)
         self._heart_rate.grid(row=1, column=0, sticky="nsew")
@@ -625,7 +639,12 @@ class SleepCharts(ttk.Frame):
                     direction * 16 * max(1, abs(event.delta) // 120), "units"
                 )
 
+        def scroll_month(event: tk.Event) -> str:
+            scroll(event)
+            return "break"
+
         viewport.bind("<Configure>", resize)
+        self.heading.selector.bind("<MouseWheel>", scroll_month)
         for widget in (
             viewport,
             panel,
@@ -634,12 +653,20 @@ class SleepCharts(ttk.Frame):
         ):
             widget.bind("<MouseWheel>", scroll)
 
+    def load_sleep(
+        self, period: tuple[date, date], nights: dict[date, SleepNight]
+    ) -> None:
+        """Change only the sleep chart's date range."""
+        self._sleep.load(period, nights)
+
     def load(
         self,
         period: tuple[date, date],
         nights: dict[date, SleepNight],
         heart_rates: dict[date, DailyHeartRate],
+        *,
+        heart_rate_period: tuple[date, date] | None = None,
     ) -> None:
-        """Refresh both charts for the same date range."""
-        self._sleep.load(period, nights)
-        self._heart_rate.load(period, heart_rates)
+        """Refresh both charts using their own date ranges."""
+        self.load_sleep(period, nights)
+        self._heart_rate.load(heart_rate_period or period, heart_rates)

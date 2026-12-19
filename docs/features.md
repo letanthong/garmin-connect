@@ -54,7 +54,9 @@ Each row shows the recorded start and end times, total sleep, deep sleep, light 
 
 The sleep chart shows days on the horizontal axis, with local clock times on the left. Each bar spans the recorded sleep window, including overnight windows that cross midnight. It stacks the reported stage durations in illustrative order using the Summary colors. Stage bands scale to the clock window if their sum exceeds it, and unfilled space shows any remainder. Select a day to see total time asleep in `HH:mm` and the individual stage durations. Sleep records without usable start and end times show their totals without a clock-positioned bar. By default the chart shows the current calendar month, with data through today. A custom range uses both selected dates and displays at most its first 30 calendar days. The table displays the full range.
 
-The heart rate chart below the sleep chart uses the same dates. It shows Garmin's daily resting and highest heart rates in bpm, including days without a sleep record. Each line breaks across missing readings. Select a day to see both recorded values.
+Choose **Month** to see a full calendar month. Past months are listed newest first back to January 2000. Click a night or use the arrow keys to inspect its sleep stages. Choose **This month** to return to the current month or **Custom** to revisit the first 30 days of the last loaded range. **Update** keeps the selection. Loading a new date range switches both charts to that range, and loading blank dates restores the current month.
+
+The heart rate chart below the sleep chart stays on the current month or the first 30 days of the loaded date range when you change the sleep chart's month. It shows Garmin's daily resting and highest heart rates in bpm, including days without a sleep record. Each line breaks across missing readings. Select a day to see both recorded values.
 
 Red dashed lines mark 23:00 and 07:00 on the local clock-time axis.
 
@@ -66,7 +68,9 @@ The Mileage tab has separate charts for running, cycling, and weight training. T
 
 The activity duration chart shows one stacked bar per calendar week on an `HH:mm` axis. Running is green, cycling is purple, swimming is blue, and weight training is orange. Each segment shows the total time spent in that sport during the week. Weeks without timed activities have an empty bar, and a week with an unavailable duration shows `--`. Select a week to see its dates, combined duration, and time for each sport.
 
-The chart defaults to the latest 52 Monday–Sunday weeks, with the current week through today. **Load** updates the chart to the selected date range. If the range covers more than 52 calendar weeks, the chart shows the latest 52 through the selected end date. Partial weeks only include activities within the range. **Update** keeps the last loaded range, and loading blank dates restores the default chart. The totals table uses each full custom range.
+The chart defaults to **Last 52 weeks**, with Monday–Sunday weeks and the current week through today. Choose a **Year** from 2000 through the current year to load every week from January 1 through December 31 or today, whichever comes first. Partial weeks include only activities within that year. Changing the year leaves the totals table and the three weekly charts unchanged.
+
+**Load** updates the chart to the selected date range. For custom ranges longer than 52 calendar weeks, the chart shows the latest 52 through the selected end date. The totals table uses each full custom range. Choose **Custom** in the year selector to return to the latest loaded range. **Update** keeps the chart selection, and loading blank dates restores the default chart.
 
 The date fields accept `YYYY-MM-DD` and can be filled from the **Calendar** buttons. **Load** totals activities by local start date, including both selected dates. Each successful load appends a custom section at the bottom of the list. **Update** updates the four defaults and all loaded custom sections in their original order. With both fields blank, **Load** refreshes the four default sections and clears the custom list.
 

@@ -1,5 +1,17 @@
 # Release notes
 
+## v0.24.0 - 2026-12-19 15:47
+
+- Replaced the sleep chart's year selector with a calendar month selector.
+
+## v0.23.0 - 2026-12-19 15:32
+
+- Added a year selector to the sleep chart while keeping the heart rate chart and table on their own dates.
+
+## v0.22.0 - 2026-12-19 15:26
+
+- Added a year selector to the weekly activity duration chart in Mileage.
+
 ## v0.21.1 - 2026-12-13 13:53
 
 - Fixed the Sleep tab so both charts appear on the first load without switching tabs.

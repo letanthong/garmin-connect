@@ -27,6 +27,7 @@ from .activity_detail import (
     RecordingError,
     read_activity_detail,
 )
+from .chart_heading import ChartWindow
 from .cli import authenticated_client, discover_key, iso_date
 from .date_picker import open_calendar
 from .export import activity_id, iter_activities
@@ -84,7 +85,14 @@ type DateRange = tuple[str, str]
 type MileageRow = tuple[str, str, str, str, str]
 type SleepRow = tuple[str, ...]
 type LoadTarget = Literal[
-    "all", "activities", "detail", "sleep", "mileage", "vo2"
+    "all",
+    "activities",
+    "detail",
+    "sleep",
+    "sleep_chart",
+    "mileage",
+    "mileage_chart",
+    "vo2",
 ]
 
 
@@ -118,8 +126,15 @@ class _StepUpdate:
 
 
 @dataclass(frozen=True)
+class _SleepChartData:
+    period: tuple[date, date]
+    nights: dict[date, SleepNight]
+
+
+@dataclass(frozen=True)
 class _SleepReport:
     rows: list[SleepRow]
+    heart_rate_period: tuple[date, date]
     chart_period: tuple[date, date]
     nights: dict[date, SleepNight]
     heart_rates: dict[date, DailyHeartRate]
@@ -543,11 +558,17 @@ def _accumulated_mileage(
 
 
 def _activity_chart_period(
-    today: date, selection: DateRange | None = None
+    today: date,
+    selection: DateRange | None = None,
+    window: ChartWindow[int] = "custom",
 ) -> DateRange:
+    if isinstance(window, int):
+        start = date(window, 1, 1)
+        end = min(today, date(window, 12, 31))
+        return start.isoformat(), end.isoformat()
     start, end = (
         map(date.fromisoformat, selection)
-        if selection is not None
+        if window == "custom" and selection is not None
         else (date.min, today)
     )
     last_monday = end - timedelta(days=end.weekday())
@@ -702,13 +723,15 @@ def _fetch_mileage_report(
     today: date,
     custom_ranges: tuple[DateRange, ...] = (),
     weekly_mileage: _MileageTotals | None = None,
+    *,
+    mileage_window: ChartWindow[int] = "custom",
 ) -> _MileageReport:
     year_start = today.replace(month=1, day=1)
     last_year_end = year_start - timedelta(days=1)
     end = today.isoformat()
     week = _calendar_week(today)
     chart_period = _activity_chart_period(
-        today, custom_ranges[-1] if custom_ranges else None
+        today, custom_ranges[-1] if custom_ranges else None, mileage_window
     )
     year_to_date = (year_start.isoformat(), end)
     periods = (
@@ -786,37 +809,51 @@ def _sleep_bounds(
     return date.fromisoformat(start), date.fromisoformat(end)
 
 
-def _fetch_sleep_report(
+def _sleep_chart_period(
+    today: date, sleep_range: DateRange | None, window: ChartWindow[date]
+) -> tuple[date, date]:
+    if window == "custom" and sleep_range is not None:
+        start, end = _sleep_bounds(today, sleep_range)
+        days = min((end - start).days + 1, _SLEEP_CHART_DAYS)
+        return start, start + timedelta(days=days - 1)
+    month = window if isinstance(window, date) else today
+    last_day = monthrange(month.year, month.month)[1]
+    return month.replace(day=1), month.replace(day=last_day)
+
+
+def _sleep_records(
     client: Any,
     today: date,
-    sleep_range: DateRange | None,
-    *,
+    periods: list[tuple[date, date]],
     recent: list[Any] | None = None,
-) -> _SleepReport:
-    start, end = _sleep_bounds(today, sleep_range)
-    if sleep_range is None:
-        chart_start = today.replace(day=1)
-        chart_end = today.replace(day=monthrange(today.year, today.month)[1])
-    else:
-        chart_start = start
-        chart_days = min((end - start).days + 1, _SLEEP_CHART_DAYS)
-        chart_end = start + timedelta(days=chart_days - 1)
-
-    fetch_start = min(start, chart_start)
+) -> dict[str, dict[str, Any]]:
+    """Fetch each requested date once, skipping gaps between ranges."""
+    records = list(recent) if recent is not None else []
     recent_start = today - timedelta(days=_SLEEP_SUMMARY_DAYS - 1)
-    records = (
-        recent
-        if recent is not None and recent_start <= fetch_start and end <= today
-        else _fetch_sleep_summaries(client, fetch_start, end)
-    )
+    previous_end = None
+    for start, end in sorted(periods, key=lambda period: period[0]):
+        if previous_end is not None:
+            if end <= previous_end:
+                continue
+            start = max(start, previous_end + timedelta(days=1))
+        previous_end = end
+        if recent is not None and end <= today:
+            end = min(end, recent_start - timedelta(days=1))
+        if start <= end:
+            records.extend(_fetch_sleep_summaries(client, start, end))
+
     by_date: dict[str, dict[str, Any]] = {}
     for record in records:
         if isinstance(record, dict) and isinstance(
             record.get("calendarDate"), str
         ):
             by_date.setdefault(record["calendarDate"], record)
+    return by_date
 
-    observed_end = min(chart_end, today)
+
+def _sleep_nights(
+    by_date: dict[str, dict[str, Any]], chart_start: date, observed_end: date
+) -> dict[date, SleepNight]:
     nights = {}
     for offset in range((observed_end - chart_start).days + 1):
         night = chart_start + timedelta(days=offset)
@@ -830,6 +867,37 @@ def _fetch_sleep_report(
                     for field in _SLEEP_FIELDS[1:]
                 ),
             )
+    return nights
+
+
+def _fetch_sleep_chart(
+    client: Any,
+    today: date,
+    sleep_range: DateRange | None,
+    window: ChartWindow[date],
+) -> _SleepChartData:
+    period = _sleep_chart_period(today, sleep_range, window)
+    observed = period[0], min(period[1], today)
+    by_date = _sleep_records(client, today, [observed])
+    return _SleepChartData(period, _sleep_nights(by_date, *observed))
+
+
+def _fetch_sleep_report(
+    client: Any,
+    today: date,
+    sleep_range: DateRange | None,
+    *,
+    recent: list[Any] | None = None,
+    sleep_window: ChartWindow[date] = "custom",
+) -> _SleepReport:
+    start, end = _sleep_bounds(today, sleep_range)
+    heart_period = _sleep_chart_period(today, sleep_range, "custom")
+    chart_period = _sleep_chart_period(today, sleep_range, sleep_window)
+    observed = chart_period[0], min(chart_period[1], today)
+    fetch_start = min(start, heart_period[0])
+    by_date = _sleep_records(
+        client, today, [(fetch_start, end), observed], recent
+    )
     heart_rates = {}
     for offset in range((end - fetch_start).days + 1):
         day = end - timedelta(days=offset)
@@ -837,12 +905,13 @@ def _fetch_sleep_report(
             heart_rates[day] = reading
     return _SleepReport(
         rows=_sleep_history(by_date, start, end, heart_rates),
-        chart_period=(chart_start, chart_end),
-        nights=nights,
+        chart_period=chart_period,
+        heart_rate_period=heart_period,
+        nights=_sleep_nights(by_date, *observed),
         heart_rates={
             day: reading
             for day, reading in heart_rates.items()
-            if chart_start <= day <= observed_end
+            if heart_period[0] <= day <= min(heart_period[1], today)
         },
     )
 
@@ -945,6 +1014,8 @@ def _fetch_snapshot(
     *,
     steps: str | None = None,
     vo2_year: int | None = None,
+    mileage_window: ChartWindow[int] = "custom",
+    sleep_window: ChartWindow[date] = "custom",
 ) -> _DashboardSnapshot:
     today = now.date()
     summary_start = today - timedelta(days=_SLEEP_SUMMARY_DAYS - 1)
@@ -976,10 +1047,18 @@ def _fetch_snapshot(
         weekly_activity_seconds=activity_seconds,
         activities=activities,
         sleep=_fetch_sleep_report(
-            client, today, sleep_range, recent=sleep_data
+            client,
+            today,
+            sleep_range,
+            recent=sleep_data,
+            sleep_window=sleep_window,
         ),
         mileage=_fetch_mileage_report(
-            client, today, mileage_ranges, weekly_mileage
+            client,
+            today,
+            mileage_ranges,
+            weekly_mileage,
+            mileage_window=mileage_window,
         ),
         vo2_history=_fetch_vo2_history(client, today, vo2_year or today.year),
     )
@@ -1243,7 +1322,9 @@ def run_dashboard(
             | _ActivityHistory
             | ActivityDetail
             | _MileageReport
+            | tuple[WeeklyActivityTime, ...]
             | _SleepReport
+            | _SleepChartData
             | Vo2History
             | None,
             str,
@@ -1257,6 +1338,8 @@ def run_dashboard(
         selection: DateRange | None,
         previous_mileage: _MileageReport | None,
         vo2_year: int,
+        mileage_window: ChartWindow[int],
+        sleep_window: ChartWindow[date],
         activity: ActivityRef | None,
     ) -> None:
         try:
@@ -1269,6 +1352,16 @@ def run_dashboard(
                     )
                 elif target == "vo2":
                     data = _fetch_vo2_history(client, now.date(), vo2_year)
+                elif target == "mileage_chart":
+                    latest_range = (
+                        previous_mileage.custom[-1].period
+                        if previous_mileage and previous_mileage.custom
+                        else None
+                    )
+                    period = _activity_chart_period(
+                        now.date(), latest_range, mileage_window
+                    )
+                    data = _fetch_activity_weeks(client, period)
                 elif target == "activities":
                     data = _fetch_activity_history(
                         client, now.date(), ranges["activities"]
@@ -1276,6 +1369,10 @@ def run_dashboard(
                 elif target == "sleep":
                     data = _fetch_sleep_report(
                         client, now.date(), ranges["sleep"]
+                    )
+                elif target == "sleep_chart":
+                    data = _fetch_sleep_chart(
+                        client, now.date(), ranges["sleep"], sleep_window
                     )
                 elif target == "mileage":
                     if selection is not None and previous_mileage is not None:
@@ -1320,6 +1417,8 @@ def run_dashboard(
                         custom_ranges,
                         steps=steps,
                         vo2_year=vo2_year,
+                        mileage_window=mileage_window,
+                        sleep_window=sleep_window,
                     )
             stamp = _format_timestamp(datetime.now().astimezone())
             results.put((data, stamp))
@@ -1370,6 +1469,8 @@ def run_dashboard(
         for control in (
             button,
             vo2_chart.year,
+            activity_chart.heading.selector,
+            sleep_charts.heading.selector,
             *activity_controls,
             *sleep_controls,
             *mileage_controls,
@@ -1407,7 +1508,10 @@ def run_dashboard(
     def show_sleep(report: _SleepReport) -> None:
         sleep_view.load(report.rows, (report.rows[-1][0], report.rows[0][0]))
         sleep_charts.load(
-            report.chart_period, report.nights, report.heart_rates
+            report.chart_period,
+            report.nights,
+            report.heart_rates,
+            heart_rate_period=report.heart_rate_period,
         )
 
     def show_mileage(
@@ -1437,6 +1541,7 @@ def run_dashboard(
     def poll(
         selection: DateRange | None, steps_refreshed: bool = False
     ) -> None:
+        nonlocal mileage_report
         try:
             data, detail = results.get_nowait()
         except queue.Empty:
@@ -1451,6 +1556,8 @@ def run_dashboard(
         set_busy(False)
         if data is None:
             vo2_chart.year.set(str(vo2_chart.loaded_year))
+            for heading in (activity_chart.heading, sleep_charts.heading):
+                heading.selector.set(heading.loaded_window)
             if steps_refreshed:
                 message.set(
                     detail
@@ -1477,7 +1584,15 @@ def run_dashboard(
         elif isinstance(data, Vo2History):
             vo2_chart.load(data)
             message.set("VO₂ max history loaded.")
+        elif isinstance(data, tuple):
+            if mileage_report is not None:
+                mileage_report = replace(mileage_report, activity_weeks=data)
+            activity_chart.load(data)
+            message.set("Weekly activity duration loaded.")
         elif isinstance(data, _MileageReport):
+            activity_chart.heading.select_date_range(
+                has_custom=bool(data.custom)
+            )
             show_mileage(data, reveal_custom=True)
             message.set("Mileage loaded.")
         elif isinstance(data, _ActivityHistory):
@@ -1500,7 +1615,13 @@ def run_dashboard(
                 "Activity loaded. "
                 "Click or drag on the chart to inspect a time."
             )
+        elif isinstance(data, _SleepChartData):
+            sleep_charts.load_sleep(data.period, data.nights)
+            message.set("Sleep history loaded.")
         else:
+            sleep_charts.heading.select_date_range(
+                has_custom=selection is not None
+            )
             show_sleep(data)
             active_ranges["sleep"] = selection
             message.set("Sleep loaded.")
@@ -1521,7 +1642,9 @@ def run_dashboard(
                 "activities": "Loading activities…",
                 "detail": "Loading activity details…",
                 "sleep": "Loading sleep…",
+                "sleep_chart": "Loading sleep history…",
                 "mileage": "Loading mileage…",
+                "mileage_chart": "Loading weekly activity duration…",
                 "vo2": "Loading VO₂ max history…",
             }[target]
         )
@@ -1534,6 +1657,8 @@ def run_dashboard(
                 selection,
                 mileage_report,
                 int(vo2_chart.year.get()),
+                activity_chart.heading.selected_window,
+                sleep_charts.heading.selected_window,
                 activity,
             ),
             daemon=True,
@@ -1615,6 +1740,9 @@ def run_dashboard(
         sleep, lambda selection: begin_load("sleep", selection), message.set
     )
     sleep_charts = SleepCharts(sleep)
+    sleep_charts.heading.selector.bind(
+        "<<ComboboxSelected>>", lambda _: begin_load("sleep_chart")
+    )
     sleep_charts.grid(
         row=1, column=0, columnspan=2, sticky="nsew", pady=(2, 8)
     )
@@ -1679,6 +1807,9 @@ def run_dashboard(
         chart.grid(row=0, column=column, sticky="nsew", padx=padx)
         mileage_charts[sport] = chart
     activity_chart = WeeklyActivityChart(charts)
+    activity_chart.heading.selector.bind(
+        "<<ComboboxSelected>>", lambda _: begin_load("mileage_chart")
+    )
     activity_chart.grid(
         row=1,
         column=0,
